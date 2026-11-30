@@ -670,6 +670,42 @@ async function runClarification(input, fetchImpl = global.fetch) {
   };
 }
 
+async function runSubs(input, fetchImpl = global.fetch) {
+  const filters = jira.assertSubsInput(input);
+  const config = jiraConfig();
+  const catalog = await loadFieldCatalog(config, fetchImpl);
+  const subsidiaryField = jira.subsidiaryFieldId(catalog);
+  const fields = jira.SUBS_FIELDS.concat(subsidiaryField ? [subsidiaryField] : []);
+  const seen = new Map();
+  const jqls = [];
+  let truncated = false;
+  for (let index = 0; index < filters.days.length; index += 1) {
+    if (index > 0) await new Promise(resolve => setTimeout(resolve, DAY_PAUSE_MS));
+    const day = filters.days[index];
+    const jql = jira.buildSubsJql({ ...filters, days: [day] });
+    jqls.push(jql);
+    const collected = await jira.collectIssues(body => jiraPost(config, body, fetchImpl), jql, fields);
+    if (collected.truncated) truncated = true;
+    for (const issue of collected.issues) {
+      const key = issue && issue.key ? String(issue.key) : '';
+      if (key && seen.has(key)) continue;
+      if (key) issue.changelog = { histories: await loadChangelog(config, issue.key, fetchImpl) };
+      seen.set(key || `sem-chave-${seen.size}`, issue);
+    }
+  }
+  const report = jira.subsReport([...seen.values()], filters, {
+    subsidiaryField,
+    asOf: new Date().toISOString()
+  });
+  return {
+    jql: jqls.join('\n'),
+    truncated,
+    queried: filters.days,
+    project: 'LAO CoE (LC)',
+    subs: report.subs
+  };
+}
+
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -785,6 +821,21 @@ async function handleRequest(req, res, options) {
     sendJson(res, 200, result);
     return;
   }
+  if (url.pathname === '/api/jira/subs') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Use POST.' });
+      return;
+    }
+    const raw = await readBody(req);
+    let body;
+    try { body = JSON.parse(raw || '{}'); } catch {
+      sendJson(res, 400, { error: 'JSON inválido.' });
+      return;
+    }
+    const result = await runSubs(body, options.fetchImpl || global.fetch);
+    sendJson(res, 200, result);
+    return;
+  }
   if (url.pathname === '/api/jira/notes') {
     if (req.method !== 'POST') {
       sendJson(res, 405, { error: 'Use POST.' });
@@ -858,6 +909,7 @@ module.exports = {
   browseUrl,
   runSearch,
   runClarification,
+  runSubs,
   publicMessage,
   DAY_PAUSE_MS
 };

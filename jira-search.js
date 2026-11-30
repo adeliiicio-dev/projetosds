@@ -881,11 +881,223 @@ function clarificationGroups(issues, filters) {
   return { left, still };
 }
 
+const SUBS_PROJECT_KEY = 'LC';
+const SUBS_FIELDS = ['summary', 'status', 'created'];
+const SUBS_AFTER_MINUTE = 18 * 60;
+const SUBS_BLOCKS = [
+  { code: 'SAMCOL', name: 'Colombia', keys: ['colombia', 'samcol'] },
+  { code: 'SECH', name: 'Chile', keys: ['chile', 'sech'] },
+  { code: 'SEM', name: 'Mexico', keys: ['mexico', 'sem'] },
+  { code: 'SEPR', name: 'Peru', keys: ['peru', 'sepr'] }
+];
+
+function assertSubsInput(input) {
+  if (!input || typeof input !== 'object') fail(400, 'Filtros inválidos.');
+  const timeFrom = String(input.timeFrom || '').trim().slice(0, 5);
+  const timeTo = String(input.timeTo || '').trim().slice(0, 5);
+  const days = Array.isArray(input.days) ? input.days.map(day => String(day || '').trim()) : [];
+  if (!isTime(timeFrom) || !isTime(timeTo)) fail(400, 'Informe a faixa de horário.');
+  if (toMinutes(timeFrom) >= toMinutes(timeTo)) fail(400, 'O horário final precisa ser depois do inicial.');
+  const uniqueDays = [...new Set(days)].sort();
+  if (!uniqueDays.length) fail(400, 'Escolha ao menos um dia.');
+  if (uniqueDays.length > 31 || uniqueDays.some(day => !isIsoDate(day))) fail(400, 'Dia inválido.');
+  return { timeFrom, timeTo, days: uniqueDays };
+}
+
+function buildSubsJql(filters) {
+  const clean = assertSubsInput(filters);
+  const end = minuteBefore(clean.timeTo);
+  const when = clean.days.map(day => {
+    const start = jqlQuote(jiraStamp(day, clean.timeFrom));
+    const stop = jqlQuote(jiraStamp(day, end));
+    return `created DURING (${start}, ${stop}) OR status changed DURING (${start}, ${stop})`;
+  }).join(' OR ');
+  return `project = ${SUBS_PROJECT_KEY} AND (${when}) ORDER BY updated DESC`;
+}
+
+function isNewName(value) {
+  return foldStatus(value) === 'new';
+}
+
+function isRequestName(value) {
+  return foldStatus(value) === 'request';
+}
+
+function sortedStatusHistory(issue) {
+  return statusHistory(issue).slice().sort((a, b) => {
+    const leftAt = Date.parse(a.at);
+    const rightAt = Date.parse(b.at);
+    if (!Number.isNaN(leftAt) && !Number.isNaN(rightAt) && leftAt !== rightAt) return leftAt - rightAt;
+    return String(a.at || '').localeCompare(String(b.at || ''));
+  });
+}
+
+function formatDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const total = Math.round(ms / 60000);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (hours && minutes) return `${hours}h ${String(minutes).padStart(2, '0')}min`;
+  if (hours) return `${hours}h`;
+  return `${minutes}min`;
+}
+
+function averageClock(items) {
+  if (!items.length) return '';
+  const mean = items.reduce((sum, item) => sum + item.minutes, 0) / items.length;
+  const rounded = Math.round(mean);
+  const hour = Math.floor(rounded / 60);
+  const minute = ((rounded % 60) + 60) % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function averageDuration(items) {
+  if (!items.length) return '';
+  const mean = items.reduce((sum, item) => sum + item.ms, 0) / items.length;
+  return formatDuration(mean);
+}
+
+function clockSummary(items) {
+  return {
+    average: averageClock(items),
+    count: items.length,
+    after18: items.filter(item => item.minutes > SUBS_AFTER_MINUTE).length
+  };
+}
+
+function durationSummary(items) {
+  return {
+    average: averageDuration(items),
+    count: items.length,
+    after18: items.filter(item => item.after18).length
+  };
+}
+
+function subsForText(text) {
+  const parts = String(text || '').split(',').map(part => foldStatus(part)).filter(Boolean);
+  return SUBS_BLOCKS.filter(block => block.keys.some(key => parts.includes(key)));
+}
+
+function newStaysFor(issue, windows, asOfMs) {
+  const fields = issue && issue.fields ? issue.fields : {};
+  const history = sortedStatusHistory(issue);
+  const created = fields.created || '';
+  const stays = [];
+  let open = null;
+  if (history.length && isNewName(history[0].from) && created) open = { at: created };
+  else if (!history.length && isNewName(statusName(fields.status)) && created) open = { at: created };
+  history.forEach(move => {
+    if (isNewName(move.to)) {
+      if (!open) open = { at: move.at };
+      return;
+    }
+    if (open && foldStatus(move.to)) {
+      stays.push({ at: open.at, leaveAt: move.at, knownLeave: true });
+      open = null;
+    }
+  });
+  if (open && isNewName(statusName(fields.status))) {
+    stays.push({ at: open.at, leaveAt: null, knownLeave: false });
+  }
+  return stays.filter(stay => {
+    const entry = clockParts(stay.at);
+    if (!entry) return false;
+    const leave = stay.knownLeave ? clockParts(stay.leaveAt) : null;
+    if (stay.knownLeave && !leave) return windowHit(entry, windows);
+    return stayOverlapsWindow(entry, stay.knownLeave ? leave : null, windows);
+  }).map(stay => {
+    const entryMs = Date.parse(stay.at);
+    const endMs = stay.knownLeave ? Date.parse(stay.leaveAt) : asOfMs;
+    const leave = stay.knownLeave ? clockParts(stay.leaveAt) : null;
+    const after18 = !stay.knownLeave || !!(leave && leave.minutes > SUBS_AFTER_MINUTE);
+    if (!Number.isFinite(entryMs) || !Number.isFinite(endMs) || endMs < entryMs) return null;
+    return { ms: endMs - entryMs, after18 };
+  }).filter(Boolean);
+}
+
+function requestTodoStays(issue, windows) {
+  const fields = issue && issue.fields ? issue.fields : {};
+  const history = sortedStatusHistory(issue);
+  const created = fields.created || '';
+  let requestStart = history.length && isRequestName(history[0].from) && created ? created : '';
+  const rows = [];
+  history.forEach(move => {
+    if (statusMoveKind(move.from, move.to) === 'todo') {
+      const parts = clockParts(move.at);
+      const startMs = Date.parse(requestStart);
+      const endMs = Date.parse(move.at);
+      if (requestStart && parts && windowHit(parts, windows) && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        rows.push({ ms: endMs - startMs, after18: parts.minutes > SUBS_AFTER_MINUTE });
+      }
+      requestStart = '';
+      return;
+    }
+    if (isRequestName(move.to)) {
+      if (!requestStart) requestStart = move.at;
+      return;
+    }
+    if (requestStart && foldStatus(move.to)) requestStart = '';
+  });
+  return rows;
+}
+
+function subsReport(issues, filters, options = {}) {
+  const clean = assertSubsInput(filters);
+  const windows = buildWindows(clean);
+  const fieldId = options.subsidiaryField || '';
+  const asOfMs = Date.parse(options.asOf || new Date().toISOString());
+  const buckets = SUBS_BLOCKS.map(block => ({
+    code: block.code,
+    name: block.name,
+    created: [],
+    newStay: [],
+    newRequest: [],
+    requestTodo: []
+  }));
+  const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
+  (Array.isArray(issues) ? issues : []).forEach(issue => {
+    const fields = issue && issue.fields ? issue.fields : {};
+    const blocks = subsForText(readSubsidiary(fields, fieldId));
+    if (!blocks.length) return;
+    const createdParts = clockParts(fields.created);
+    const createdHit = createdParts && windowHit(createdParts, windows)
+      ? { minutes: createdParts.minutes }
+      : null;
+    const history = sortedStatusHistory(issue);
+    const requestChanges = history.filter(move => (
+      isNewName(move.from) && isRequestName(move.to) && windowHit(clockParts(move.at), windows)
+    )).map(move => ({ minutes: clockParts(move.at).minutes }));
+    const news = newStaysFor(issue, windows, asOfMs);
+    const todos = requestTodoStays(issue, windows);
+    blocks.forEach(block => {
+      const bucket = byCode.get(block.code);
+      if (!bucket) return;
+      if (createdHit) bucket.created.push(createdHit);
+      bucket.newStay.push(...news);
+      bucket.newRequest.push(...requestChanges);
+      bucket.requestTodo.push(...todos);
+    });
+  });
+  return {
+    subs: buckets.map(bucket => ({
+      code: bucket.code,
+      name: bucket.name,
+      created: clockSummary(bucket.created),
+      newStay: durationSummary(bucket.newStay),
+      newRequest: clockSummary(bucket.newRequest),
+      requestTodo: durationSummary(bucket.requestTodo)
+    }))
+  };
+}
+
 const jiraSearchApi = {
   JIRA_PAGE_SIZE,
   JIRA_MAX_ISSUES,
   JIRA_FIELDS,
   CLARIFICATION_FIELDS,
+  SUBS_PROJECT_KEY,
+  SUBS_FIELDS,
+  SUBS_BLOCKS,
   JIRA_TZ,
   COE_SUBSIDIARIES_NAME,
   PROMOTION_FIELD_ID,
@@ -903,6 +1115,9 @@ const jiraSearchApi = {
   buildSearchJql,
   buildClarificationJql,
   clarificationGroups,
+  assertSubsInput,
+  buildSubsJql,
+  subsReport,
   statusMoveKind,
   zonedParts,
   instantInWindows,

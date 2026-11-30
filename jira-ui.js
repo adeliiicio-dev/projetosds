@@ -63,6 +63,14 @@ const jrState = {
   clarificationError: ''
 };
 
+const jsState = {
+  weekStart: '',
+  days: new Set(),
+  loading: false,
+  error: '',
+  report: null
+};
+
 function jrEsc(value) {
   if (typeof escapeHtml === 'function') return escapeHtml(value);
   return String(value ?? '').replace(/[&<>"']/g, ch => (
@@ -1090,6 +1098,185 @@ async function jrSaveNote(event) {
   }
 }
 
+function jsRenderSlots() {
+  const host = document.getElementById('jsSlots');
+  const from = document.getElementById('jsFrom');
+  const to = document.getElementById('jsTo');
+  if (!host || !from || !to) return;
+  const start = from.value.slice(0, 5);
+  const end = to.value.slice(0, 5);
+  host.innerHTML = JR_SLOTS.map(slot => {
+    const on = slot.from === start && slot.to === end;
+    const cls = on ? 'btn-samsung' : 'btn-outline-secondary';
+    return `<button type="button" class="btn btn-sm ${cls}" data-js-from="${slot.from}" data-js-to="${slot.to}">${slot.label}</button>`;
+  }).join('');
+}
+
+function jsRenderDays() {
+  const host = document.getElementById('jsDays');
+  const label = document.getElementById('jsWeekLabel');
+  const extra = document.getElementById('jsExtraDays');
+  if (!host || !label || !extra) return;
+  const dates = jrWeekDates(jsState.weekStart);
+  label.textContent = `${jrFmt(dates[0].date)} – ${jrFmt(dates[6].date)}`;
+  host.innerHTML = dates.map(day => {
+    const checked = jsState.days.has(day.date) ? ' checked' : '';
+    const shortDate = `${day.date.slice(8, 10)}/${day.date.slice(5, 7)}`;
+    return `<label class="rp-check"><input type="checkbox" data-js-day="${day.date}"${checked}> ${jrEsc(day.short)} ${shortDate}</label>`;
+  }).join('');
+  const outside = [...jsState.days].filter(day => !dates.some(item => item.date === day)).sort();
+  extra.innerHTML = outside.map(day => (
+    `<button type="button" class="btn btn-sm btn-outline-secondary" data-js-drop="${day}">${jrFmt(day)} <i class="bi bi-x"></i></button>`
+  )).join('');
+}
+
+function jsLine(title, metric, tail) {
+  const average = metric && metric.average ? metric.average : '—';
+  const count = metric && Number.isFinite(metric.count) ? metric.count : 0;
+  const after = metric && Number.isFinite(metric.after18) ? metric.after18 : 0;
+  return `<p class="mb-2"><strong>${jrEsc(title)}</strong> ${jrEsc(average)}. ${after} de ${count} ${jrEsc(tail)}</p>`;
+}
+
+function jsRenderReport() {
+  const host = document.getElementById('jsReport');
+  const button = document.getElementById('jsSearch');
+  if (button) {
+    button.disabled = jsState.loading;
+    button.innerHTML = jsState.loading
+      ? '<i class="bi bi-hourglass-split"></i> Consultando…'
+      : '<i class="bi bi-search"></i> Consultar';
+  }
+  if (!host) return;
+  if (jsState.loading) {
+    host.innerHTML = '<p class="muted mb-0">Consultando o Jira…</p>';
+    return;
+  }
+  if (jsState.error) {
+    host.innerHTML = `<div class="result-banner result-fail"><i class="bi bi-exclamation-triangle-fill"></i><div><div class="result-title">Consulta não concluída</div><div class="result-sub">${jrEsc(jsState.error)}</div></div></div>`;
+    return;
+  }
+  const report = jsState.report;
+  if (!report) {
+    host.innerHTML = '<p class="muted mb-0">Consulte para ver Chile, Peru, Colombia e Mexico.</p>';
+    return;
+  }
+  const note = report.truncated ? '<p class="muted mb-3">A busca atingiu o limite e pode haver mais tickets.</p>' : '';
+  const subs = Array.isArray(report.subs) ? report.subs : [];
+  host.innerHTML = note + subs.map(sub => `<section class="section-card">
+      <h4 class="m-0 mb-3">${jrEsc(sub.code)} · ${jrEsc(sub.name)}</h4>
+      ${jsLine('Criação', sub.created, 'foram criados depois das 18:00.')}
+      ${jsLine('Tempo em New', sub.newStay, 'permanências ainda estavam abertas ou terminaram depois das 18:00.')}
+      ${jsLine('New → Request', sub.newRequest, 'mudanças foram depois das 18:00.')}
+      ${jsLine('Request até To do', sub.requestTodo, 'mudanças para To do foram depois das 18:00.')}
+    </section>`).join('');
+}
+
+function jsReadFilters() {
+  const timeFrom = document.getElementById('jsFrom').value.slice(0, 5);
+  const timeTo = document.getElementById('jsTo').value.slice(0, 5);
+  const days = [...jsState.days];
+  if (!timeFrom || !timeTo || timeFrom >= timeTo) {
+    return {
+      error: timeFrom && timeTo && timeFrom >= timeTo
+        ? 'O horário final precisa ser depois do inicial.'
+        : 'Informe a faixa de horário.'
+    };
+  }
+  if (!days.length) return { error: 'Escolha ao menos um dia.' };
+  return { timeFrom, timeTo, days };
+}
+
+async function jsConsult(event) {
+  event.preventDefault();
+  if (jsState.loading) return;
+  const filters = jsReadFilters();
+  if (filters.error) {
+    jsState.error = filters.error;
+    jsState.report = null;
+    jsRenderReport();
+    return;
+  }
+  jsState.loading = true;
+  jsState.error = '';
+  jsRenderReport();
+  try {
+    const response = await fetch('/api/jira/subs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        timeFrom: filters.timeFrom,
+        timeTo: filters.timeTo,
+        days: filters.days
+      }),
+      signal: AbortSignal.timeout(JR_SEARCH_TIMEOUT_MS)
+    });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    if (!response.ok) throw new Error(data && data.error || 'Não foi possível consultar o Jira.');
+    jsState.report = {
+      truncated: !!(data && data.truncated),
+      subs: Array.isArray(data.subs) ? data.subs : []
+    };
+    jsState.error = '';
+  } catch (err) {
+    jsState.report = null;
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      jsState.error = 'O Jira demorou demais para responder.';
+    } else if (!err || err.message === 'Failed to fetch' || /NetworkError|Failed to fetch/i.test(err.message || '')) {
+      jsState.error = 'Não foi possível consultar o Jira. Abra a ferramenta com node server.js.';
+    } else {
+      jsState.error = err.message || 'Não foi possível consultar o Jira.';
+    }
+  } finally {
+    jsState.loading = false;
+    jsRenderReport();
+  }
+}
+
+function jsInit() {
+  const form = document.getElementById('jsForm');
+  if (!form || jsState.weekStart) return;
+  const today = jrToday();
+  jsState.weekStart = jrMonday(today);
+  jsState.days = new Set([today]);
+  const savedUser = jrLoadUser();
+  const user = document.getElementById('jsUser');
+  if (savedUser && user && !user.value) user.value = savedUser;
+  jsRenderSlots();
+  jsRenderDays();
+  jsRenderReport();
+  document.getElementById('jsPrevWeek').addEventListener('click', () => {
+    jsState.weekStart = jrAddDays(jsState.weekStart, -7);
+    jsRenderDays();
+  });
+  document.getElementById('jsNextWeek').addEventListener('click', () => {
+    jsState.weekStart = jrAddDays(jsState.weekStart, 7);
+    jsRenderDays();
+  });
+  document.getElementById('jsDays').addEventListener('change', event => {
+    const box = event.target.closest('[data-js-day]');
+    if (!box) return;
+    if (box.checked) jsState.days.add(box.dataset.jsDay);
+    else jsState.days.delete(box.dataset.jsDay);
+  });
+  document.getElementById('jsExtraDays').addEventListener('click', event => {
+    const btn = event.target.closest('[data-js-drop]');
+    if (!btn) return;
+    jsState.days.delete(btn.dataset.jsDrop);
+    jsRenderDays();
+  });
+  document.getElementById('jsSlots').addEventListener('click', event => {
+    const btn = event.target.closest('[data-js-from]');
+    if (!btn) return;
+    document.getElementById('jsFrom').value = btn.dataset.jsFrom;
+    document.getElementById('jsTo').value = btn.dataset.jsTo;
+    jsRenderSlots();
+  });
+  document.getElementById('jsFrom').addEventListener('input', jsRenderSlots);
+  document.getElementById('jsTo').addEventListener('input', jsRenderSlots);
+  form.addEventListener('submit', jsConsult);
+}
+
 if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', () => {
     const screen = document.getElementById('jrForm');
@@ -1105,6 +1292,7 @@ if (typeof document !== 'undefined') {
     jrRenderResults();
     jrApplyQueryMode();
     jrLoadSaved();
+    jsInit();
 
     document.getElementById('jrPrevWeek').addEventListener('click', () => {
       jrState.weekStart = jrAddDays(jrState.weekStart, -7);
@@ -1162,9 +1350,12 @@ if (typeof document !== 'undefined') {
     if (reportTabs) reportTabs.addEventListener('click', event => {
       const tab = event.target.closest('[data-jr-tab]');
       if (!tab) return;
-      const notes = tab.dataset.jrTab === 'notes';
-      document.getElementById('jrTabJira').hidden = notes;
-      document.getElementById('jrTabNotes').hidden = !notes;
+      const selected = tab.dataset.jrTab;
+      const panels = { jira: 'jrTabJira', subs: 'jrTabSubs', notes: 'jrTabNotes' };
+      Object.entries(panels).forEach(([name, id]) => {
+        const panel = document.getElementById(id);
+        if (panel) panel.hidden = name !== selected;
+      });
       reportTabs.querySelectorAll('[data-jr-tab]').forEach(button => {
         button.classList.toggle('active', button === tab);
       });

@@ -809,7 +809,10 @@ async function testHttp() {
     assert.match(page.body, /Relatório semanal/);
     assert.match(page.body, /id="rpDays"/);
     assert.match(page.body, /data-jr-tab="jira"/);
+    assert.match(page.body, /data-jr-tab="subs"/);
     assert.match(page.body, /data-jr-tab="notes"/);
+    assert.match(page.body, />Jira triagem</);
+    assert.match(page.body, />Jira Subs</);
     const jiraTab = page.body.slice(page.body.indexOf('id="jrTabJira"'), page.body.indexOf('id="jrTabNotes"'));
     const notesTab = page.body.slice(page.body.indexOf('id="jrTabNotes"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabNotes"')));
     assert.match(jiraTab, /id="jrForm"/);
@@ -819,6 +822,12 @@ async function testHttp() {
     assert.match(notesTab, /id="rpDays"/);
     assert.match(notesTab, /id="jrNoteForm"/);
     assert.equal(notesTab.includes('id="jrForm"'), false);
+    const subsTab = page.body.slice(page.body.indexOf('id="jrTabSubs"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabSubs"')));
+    assert.match(subsTab, /id="jsForm"/);
+    assert.match(subsTab, /id="jsUser"/);
+    assert.match(subsTab, /id="jsReport"/);
+    assert.equal(subsTab.includes('id="jrForm"'), false);
+    assert.equal(jiraTab.includes('id="jsForm"'), false);
   assert.match(page.body, /id="jrInspectForm"/);
   assert.match(page.body, /id="jrInspectKey"/);
   assert.match(page.body, /id="jrInspect"/);
@@ -1493,6 +1502,220 @@ async function testClarificationSearch() {
   }
 }
 
+function subsIssue(key, extra) {
+  return {
+    key,
+    fields: {
+      summary: key,
+      status: { name: extra.status || 'To Do' },
+      created: extra.created,
+      COE_subsidiaries: extra.subsidiary
+    },
+    changelog: {
+      histories: (extra.histories || []).map(item => ({
+        created: item.at,
+        author: { displayName: 'Ada' },
+        items: [{ field: 'status', fromString: item.from, toString: item.to }]
+      }))
+    }
+  };
+}
+
+async function testSubsReport() {
+  const filters = { user: 'Ada', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] };
+  const jql = jira.buildSubsJql({ ...filters, days: ['2026-11-10', '2026-11-11'] });
+  assert.equal(jql.includes('Ada'), false);
+  assert.equal(jql.includes('status changed BY'), false);
+  assert.equal(jql.startsWith('project = LC AND ('), true);
+  assert.ok(jql.includes('created DURING ("2026/11/10 18:00", "2026/11/10 18:59")'));
+  assert.ok(jql.includes('status changed DURING ("2026/11/11 18:00", "2026/11/11 18:59")'));
+  assert.deepEqual(jira.SUBS_FIELDS, ['summary', 'status', 'created']);
+  jira.assertSubsInput({ timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
+  assert.throws(() => jira.assertSubsInput({ timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-10'] }), /depois do inicial/);
+
+  const report = jira.subsReport([
+    subsIssue('LC-1', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:10:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-10T18:20:00.000-0300', from: 'New', to: 'Request' },
+        { at: '2026-11-10T18:40:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-2', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T17:10:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-10T17:50:00.000-0300', from: 'New', to: 'Request' },
+        { at: '2026-11-10T18:20:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-8', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:50:00.000-0300',
+      status: 'Done'
+    }),
+    subsIssue('LC-3', {
+      subsidiary: 'SEPR',
+      created: '2026-11-10T18:00:00.000-0300',
+      status: 'New'
+    }),
+    subsIssue('LC-5', {
+      subsidiary: 'SAMCOL',
+      created: '2026-11-10T18:05:00.000-0300',
+      status: 'To Do'
+    }),
+    subsIssue('LC-4', {
+      subsidiary: 'Mexico',
+      created: '2026-11-10T18:50:00.000-0300',
+      status: 'Request',
+      histories: [
+        { at: '2026-11-10T19:10:00.000-0300', from: 'New', to: 'Request' }
+      ]
+    }),
+    subsIssue('LC-6', {
+      subsidiary: 'Brasil',
+      created: '2026-11-10T18:20:00.000-0300',
+      status: 'New'
+    })
+  ], filters, { asOf: '2026-11-10T19:00:00.000-0300' });
+  const byCode = Object.fromEntries(report.subs.map(sub => [sub.code, sub]));
+  assert.deepEqual(report.subs.map(sub => sub.code), ['SAMCOL', 'SECH', 'SEM', 'SEPR']);
+  assert.equal(byCode.SECH.created.average, '18:30');
+  assert.equal(byCode.SECH.created.count, 2);
+  assert.equal(byCode.SECH.created.after18, 2);
+  assert.equal(byCode.SECH.newStay.average, '10min');
+  assert.equal(byCode.SECH.newStay.count, 1);
+  assert.equal(byCode.SECH.newStay.after18, 1);
+  assert.equal(byCode.SECH.newRequest.average, '18:20');
+  assert.equal(byCode.SECH.newRequest.count, 1);
+  assert.equal(byCode.SECH.newRequest.after18, 1);
+  assert.equal(byCode.SECH.requestTodo.average, '25min');
+  assert.equal(byCode.SECH.requestTodo.count, 2);
+  assert.equal(byCode.SECH.requestTodo.after18, 2);
+  assert.equal(byCode.SEPR.created.average, '18:00');
+  assert.equal(byCode.SEPR.created.after18, 0);
+  assert.equal(byCode.SEPR.created.count, 1);
+  assert.equal(byCode.SEPR.newStay.average, '1h');
+  assert.equal(byCode.SEPR.newStay.count, 1);
+  assert.equal(byCode.SEPR.newStay.after18, 1);
+  assert.equal(byCode.SEPR.newRequest.count, 0);
+  assert.equal(byCode.SAMCOL.name, 'Colombia');
+  assert.equal(byCode.SAMCOL.created.average, '18:05');
+  assert.equal(byCode.SAMCOL.created.after18, 1);
+  assert.equal(byCode.SEM.created.average, '18:50');
+  assert.equal(byCode.SEM.newRequest.count, 0);
+  assert.equal(byCode.SEM.newStay.average, '20min');
+  assert.equal(byCode.SEM.newStay.after18, 1);
+  assert.equal(byCode.SAMCOL.requestTodo.count, 0);
+}
+
+async function testSubsSearch() {
+  const saved = { JIRA_URL: process.env.JIRA_URL, BEARER_TOKEN: process.env.BEARER_TOKEN };
+  const token = 'local-test-token';
+  process.env.JIRA_URL = 'http://jira.example/jira';
+  process.env.BEARER_TOKEN = token;
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const href = String(url);
+    calls.push({ url: href, method: options.method, body: options.body || '', at: Date.now() });
+    if (href.endsWith('/rest/api/2/field')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify([{ id: 'customfield_10234', name: 'COE_subsidiaries' }]) };
+    }
+    const changelog = href.match(/\/issue\/(LC-\d+)(?:\?|$)/);
+    if (options.method === 'GET' && changelog) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          changelog: {
+            histories: [{
+              created: '2026-11-10T18:20:00.000-0300',
+              author: { displayName: 'Ada' },
+              items: [{ field: 'status', fromString: 'New', toString: 'Request' }]
+            }, {
+              created: '2026-11-10T18:40:00.000-0300',
+              author: { displayName: 'Bruno' },
+              items: [{ field: 'status', fromString: 'Request', toString: 'To do' }]
+            }]
+          }
+        })
+      };
+    }
+    if (href.endsWith('/rest/api/2/search') && options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      assert.ok(body.fields.includes('created'));
+      assert.ok(body.fields.includes('customfield_10234'));
+      assert.equal(body.jql.includes('project = LC'), true);
+      assert.equal(body.jql.includes('Ada'), false);
+      assert.equal(body.jql.includes('status changed BY'), false);
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total: 1,
+          issues: [{
+            key: 'LC-31',
+            fields: {
+              summary: `Portal ${token}`,
+              status: { name: 'To Do' },
+              created: '2026-11-10T18:10:00.000-0300',
+              customfield_10234: { value: 'Chile' }
+            }
+          }]
+        })
+      };
+    }
+    throw new Error(`caminho inesperado ${options.method} ${url}`);
+  };
+  const { app, port } = await listen(server.createHandler({ fetchImpl, metricsPath: EMPTY_METRICS }));
+  try {
+    const missing = await requestOnce(port, 'GET', '/api/jira/subs');
+    assert.equal(missing.status, 405);
+    const bad = await requestOnce(port, 'POST', '/api/jira/subs', JSON.stringify({ user: 'Ada' }));
+    assert.equal(bad.status, 400);
+    assert.equal(calls.length, 0);
+    const one = await requestOnce(port, 'POST', '/api/jira/subs', JSON.stringify({
+      user: 'Ada', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10']
+    }));
+    assert.equal(one.status, 200);
+    assert.equal(one.body.includes(token), false);
+    const oneData = JSON.parse(one.body);
+    assert.equal(oneData.issues, undefined);
+    assert.equal(oneData.project, 'LAO CoE (LC)');
+    const posts = calls.filter(call => call.method === 'POST');
+    assert.equal(posts.length, 1);
+    assert.equal(JSON.parse(posts[0].body).jql.includes('2026/11/11'), false);
+    assert.equal(calls.filter(call => call.url.includes('/issue/LC-31')).length, 1);
+    const chile = oneData.subs.find(sub => sub.code === 'SECH');
+    assert.equal(chile.created.average, '18:10');
+    assert.equal(chile.created.after18, 1);
+    assert.equal(chile.newRequest.average, '18:20');
+    assert.equal(chile.requestTodo.average, '20min');
+    assert.equal(oneData.subs.find(sub => sub.code === 'SEPR').created.count, 0);
+
+    calls.length = 0;
+    const both = await requestOnce(port, 'POST', '/api/jira/subs', JSON.stringify({
+      timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10', '2026-11-11']
+    }));
+    assert.equal(both.status, 200);
+    const bothPosts = calls.filter(call => call.method === 'POST');
+    assert.equal(bothPosts.length, 2);
+    assert.equal(JSON.parse(bothPosts[0].body).jql.includes('2026/11/11'), false);
+    assert.equal(JSON.parse(bothPosts[1].body).jql.includes('2026/11/10'), false);
+    assert.ok(bothPosts[1].at - bothPosts[0].at >= server.DAY_PAUSE_MS - 50);
+    assert.equal(calls.filter(call => call.url.includes('/issue/LC-31')).length, 1);
+  } finally {
+    await new Promise(resolve => app.close(resolve));
+    ['JIRA_URL', 'BEARER_TOKEN'].forEach(key => {
+      if (saved[key] == null) delete process.env[key];
+      else process.env[key] = saved[key];
+    });
+  }
+}
+
 async function main() {
   await testJql();
   await testWindowsAndMoves();
@@ -1503,6 +1726,8 @@ async function main() {
   await testDayByDay();
   await testClarificationGroups();
   await testClarificationSearch();
+  await testSubsReport();
+  await testSubsSearch();
   testSources();
   console.log('jira search tests ok');
 }
