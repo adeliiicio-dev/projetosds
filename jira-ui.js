@@ -1182,28 +1182,31 @@ function jsRenderReport() {
   }
   const note = report.truncated ? '<p class="muted mb-3">A busca atingiu o limite e pode haver mais tickets.</p>' : '';
   const subs = Array.isArray(report.subs) ? report.subs : [];
+  const manyDays = jsState.days.size > 1;
+  const ticketsHeader = manyDays ? 'Tickets abertos nos dias' : 'Tickets abertos no dia';
+  const todoHeader = manyDays ? 'Request → To do nos dias' : 'Request → To do no dia';
   const rows = subs.map(sub => `<tr>
       <td>${jrEsc(sub.code)}</td>
       <td>${Number.isFinite(sub.tickets) ? sub.tickets : 0}</td>
-      <td>${jrEsc(jsAverage(sub.created))}</td>
+      <td>${jrEsc(sub.createdBand || '—')}</td>
       <td>${jrEsc(jsAfter(sub.created))}</td>
       <td>${jrEsc(jsAverage(sub.newStay))}</td>
-      <td>${jrEsc(jsAverage(sub.newRequest))}</td>
       <td>${jrEsc(jsAfter(sub.newRequest))}</td>
-      <td>${jrEsc(jsAverage(sub.requestTodo))}</td>
+      <td>${sub.requestTodo && Number.isFinite(sub.requestTodo.count) ? sub.requestTodo.count : 0}</td>
       <td>${jrEsc(jsAfter(sub.requestTodo))}</td>
+      <td>${Number.isFinite(sub.previousTodo) ? sub.previousTodo : 0}</td>
     </tr>`).join('');
   host.innerHTML = `${note}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
       <thead><tr>
         <th>Sub</th>
-        <th>Tickets</th>
-        <th>Média de criação</th>
+        <th>${jrEsc(ticketsHeader)}</th>
+        <th>Faixa com mais criações</th>
         <th>Criados depois das 18:00 (new)</th>
         <th>Média em New</th>
-        <th>Média New → Request</th>
         <th>New → Request depois das 18:00</th>
-        <th>Média em Request</th>
+        <th>${jrEsc(todoHeader)}</th>
         <th>To do depois das 18:00</th>
+        <th>Request → To do do dia anterior</th>
       </tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;

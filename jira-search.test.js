@@ -1610,6 +1610,22 @@ async function testSubsReport() {
       histories: [
         { at: '2026-11-10T18:15:00.000-0300', from: 'New', to: 'Request' }
       ]
+    }),
+    subsIssue('LC-11', {
+      subsidiary: 'Chile',
+      created: '2026-11-08T18:00:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-10T18:35:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-12', {
+      subsidiary: 'Peru',
+      created: '2026-11-09T18:00:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-10T17:40:00.000-0300', from: 'Request', to: 'To do' }
+      ]
     })
   ], filters, { asOf: '2026-11-10T19:00:00.000-0300' });
   const byCode = Object.fromEntries(report.subs.map(sub => [sub.code, sub]));
@@ -1618,6 +1634,10 @@ async function testSubsReport() {
   assert.equal(byCode.SEPR.tickets, 1);
   assert.equal(byCode.SAMCOL.tickets, 1);
   assert.equal(byCode.SEM.tickets, 1);
+  assert.equal(byCode.SECH.createdBand, 'das 18 às 19 hrs');
+  assert.equal(byCode.SECH.previousTodo, 1);
+  assert.equal(byCode.SEPR.previousTodo, 0);
+  assert.equal(byCode.SAMCOL.previousTodo, 0);
   assert.equal(byCode.SECH.created.average, '18:30');
   assert.equal(byCode.SECH.created.count, 2);
   assert.equal(byCode.SECH.created.after18, 2);
@@ -1645,6 +1665,29 @@ async function testSubsReport() {
   assert.equal(byCode.SEM.newStay.average, '20min');
   assert.equal(byCode.SEM.newStay.after18, 1);
   assert.equal(byCode.SAMCOL.requestTodo.count, 0);
+
+  const tied = jira.subsReport([
+    subsIssue('LC-21', { subsidiary: 'Chile', created: '2026-11-10T11:10:00.000-0300', status: 'New' }),
+    subsIssue('LC-22', { subsidiary: 'Chile', created: '2026-11-10T11:50:00.000-0300', status: 'New' }),
+    subsIssue('LC-23', { subsidiary: 'Chile', created: '2026-11-10T15:05:00.000-0300', status: 'New' }),
+    subsIssue('LC-24', { subsidiary: 'Chile', created: '2026-11-10T15:40:00.000-0300', status: 'New' }),
+    subsIssue('LC-25', { subsidiary: 'Chile', created: '2026-11-10T12:00:00.000-0300', status: 'New' }),
+    subsIssue('LC-26', {
+      subsidiary: 'SEPR',
+      created: '2026-11-30T22:00:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-12-01T09:10:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    })
+  ], { allDay: true, days: ['2026-11-10', '2026-12-01'] });
+  const tiedChile = tied.subs.find(sub => sub.code === 'SECH');
+  const tiedPeru = tied.subs.find(sub => sub.code === 'SEPR');
+  assert.equal(tiedChile.createdBand, 'das 11 às 12 hrs, das 15 às 16 hrs');
+  assert.equal(tiedChile.tickets, 5);
+  assert.equal(tiedPeru.tickets, 0);
+  assert.equal(tiedPeru.previousTodo, 1);
+  assert.equal(tiedPeru.requestTodo.count, 0);
 }
 
 async function testSubsSearch() {
@@ -1733,6 +1776,8 @@ async function testSubsSearch() {
     assert.ok(oneJql.includes('(project = LC AND status changed AFTER "2026/11/10 18:00" BEFORE "2026/11/10 19:00")'));
     assert.equal(calls.filter(call => call.url.includes('/issue/LC-31')).length, 1);
     const chile = oneData.subs.find(sub => sub.code === 'SECH');
+    assert.equal(chile.createdBand, 'das 18 às 19 hrs');
+    assert.equal(chile.previousTodo, 0);
     assert.equal(chile.created.average, '18:10');
     assert.equal(chile.created.after18, 1);
     assert.equal(chile.newRequest.average, '18h 20min');

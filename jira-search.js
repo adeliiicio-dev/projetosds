@@ -891,11 +891,19 @@ const SUBS_BLOCKS = [
   { code: 'SEPR', name: 'Peru', keys: ['peru', 'sepr'] }
 ];
 
-function nextIsoDate(iso) {
+function shiftIsoDate(iso, days) {
   const [year, month, day] = iso.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCDate(date.getUTCDate() + 1);
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+function nextIsoDate(iso) {
+  return shiftIsoDate(iso, 1);
+}
+
+function previousIsoDate(iso) {
+  return shiftIsoDate(iso, -1);
 }
 
 function assertSubsInput(input) {
@@ -996,9 +1004,20 @@ function clockSummary(items, style) {
   };
 }
 
-function createdOnSelectedDays(created, days) {
-  const parts = clockParts(created);
-  return !!(parts && days.includes(parts.date));
+function creationBand(items) {
+  if (!items.length) return '';
+  const counts = new Map();
+  items.forEach(item => {
+    const hour = Math.floor(item.minutes / 60);
+    counts.set(hour, (counts.get(hour) || 0) + 1);
+  });
+  let best = 0;
+  counts.forEach(count => { if (count > best) best = count; });
+  return [...counts.keys()]
+    .filter(hour => counts.get(hour) === best)
+    .sort((left, right) => left - right)
+    .map(hour => `das ${hour} às ${hour + 1} hrs`)
+    .join(', ');
 }
 
 function durationSummary(items) {
@@ -1063,7 +1082,7 @@ function requestTodoStays(issue, windows) {
       const startMs = Date.parse(requestStart);
       const endMs = Date.parse(move.at);
       if (requestStart && parts && windowHit(parts, windows) && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
-        rows.push({ ms: endMs - startMs, after18: parts.minutes > SUBS_AFTER_MINUTE });
+        rows.push({ ms: endMs - startMs, after18: parts.minutes > SUBS_AFTER_MINUTE, date: parts.date });
       }
       requestStart = '';
       return;
@@ -1089,6 +1108,7 @@ function subsReport(issues, filters, options = {}) {
     newStay: [],
     newRequest: [],
     requestTodo: [],
+    previousTodo: 0,
     tickets: new Set()
   }));
   const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
@@ -1096,8 +1116,19 @@ function subsReport(issues, filters, options = {}) {
     const fields = issue && issue.fields ? issue.fields : {};
     const blocks = subsForText(readSubsidiary(fields, fieldId));
     if (!blocks.length) return;
-    if (!createdOnSelectedDays(fields.created, clean.days)) return;
     const createdParts = clockParts(fields.created);
+    if (!createdParts) return;
+    const todos = requestTodoStays(issue, windows);
+    if (!clean.days.includes(createdParts.date)) {
+      blocks.forEach(block => {
+        const bucket = byCode.get(block.code);
+        if (!bucket) return;
+        todos.forEach(todo => {
+          if (todo.date && createdParts.date === previousIsoDate(todo.date)) bucket.previousTodo += 1;
+        });
+      });
+      return;
+    }
     const createdHit = createdParts && windowHit(createdParts, windows)
       ? { minutes: createdParts.minutes }
       : null;
@@ -1106,7 +1137,6 @@ function subsReport(issues, filters, options = {}) {
       isNewName(move.from) && isRequestName(move.to) && windowHit(clockParts(move.at), windows)
     )).map(move => ({ minutes: clockParts(move.at).minutes }));
     const news = newStaysFor(issue, windows, asOfMs);
-    const todos = requestTodoStays(issue, windows);
     blocks.forEach(block => {
       const bucket = byCode.get(block.code);
       if (!bucket) return;
@@ -1123,6 +1153,8 @@ function subsReport(issues, filters, options = {}) {
       code: bucket.code,
       name: bucket.name,
       tickets: bucket.tickets.size,
+      createdBand: creationBand(bucket.created),
+      previousTodo: bucket.previousTodo,
       created: clockSummary(bucket.created),
       newStay: durationSummary(bucket.newStay),
       newRequest: clockSummary(bucket.newRequest, 'label'),
