@@ -1098,6 +1098,22 @@ async function jrSaveNote(event) {
   }
 }
 
+function jsAllDayOn() {
+  const box = document.getElementById('jsAllDay');
+  return !!(box && box.checked);
+}
+
+function jsApplyAllDay() {
+  const allDay = jsAllDayOn();
+  ['jsFrom', 'jsTo'].forEach(id => {
+    const input = document.getElementById(id);
+    if (input) input.disabled = allDay;
+  });
+  document.querySelectorAll('#jsSlots button').forEach(button => {
+    button.disabled = allDay;
+  });
+}
+
 function jsRenderSlots() {
   const host = document.getElementById('jsSlots');
   const from = document.getElementById('jsFrom');
@@ -1110,6 +1126,7 @@ function jsRenderSlots() {
     const cls = on ? 'btn-samsung' : 'btn-outline-secondary';
     return `<button type="button" class="btn btn-sm ${cls}" data-js-from="${slot.from}" data-js-to="${slot.to}">${slot.label}</button>`;
   }).join('');
+  jsApplyAllDay();
 }
 
 function jsRenderDays() {
@@ -1130,11 +1147,14 @@ function jsRenderDays() {
   )).join('');
 }
 
-function jsLine(title, metric, tail) {
-  const average = metric && metric.average ? metric.average : '—';
+function jsAverage(metric) {
+  return metric && metric.average ? metric.average : '—';
+}
+
+function jsAfter(metric) {
   const count = metric && Number.isFinite(metric.count) ? metric.count : 0;
   const after = metric && Number.isFinite(metric.after18) ? metric.after18 : 0;
-  return `<p class="mb-2"><strong>${jrEsc(title)}</strong> ${jrEsc(average)}. ${after} de ${count} ${jrEsc(tail)}</p>`;
+  return `${after} de ${count}`;
 }
 
 function jsRenderReport() {
@@ -1162,20 +1182,41 @@ function jsRenderReport() {
   }
   const note = report.truncated ? '<p class="muted mb-3">A busca atingiu o limite e pode haver mais tickets.</p>' : '';
   const subs = Array.isArray(report.subs) ? report.subs : [];
-  host.innerHTML = note + subs.map(sub => `<section class="section-card">
-      <h4 class="m-0 mb-3">${jrEsc(sub.code)} · ${jrEsc(sub.name)}</h4>
-      ${jsLine('Criação', sub.created, 'foram criados depois das 18:00.')}
-      ${jsLine('Tempo em New', sub.newStay, 'permanências ainda estavam abertas ou terminaram depois das 18:00.')}
-      ${jsLine('New → Request', sub.newRequest, 'mudanças foram depois das 18:00.')}
-      ${jsLine('Request até To do', sub.requestTodo, 'mudanças para To do foram depois das 18:00.')}
-    </section>`).join('');
+  const rows = subs.map(sub => `<tr>
+      <td>${jrEsc(sub.code)}</td>
+      <td>${Number.isFinite(sub.tickets) ? sub.tickets : 0}</td>
+      <td>${jrEsc(jsAverage(sub.created))}</td>
+      <td>${jrEsc(jsAfter(sub.created))}</td>
+      <td>${jrEsc(jsAverage(sub.newStay))}</td>
+      <td>${jrEsc(jsAfter(sub.newStay))}</td>
+      <td>${jrEsc(jsAverage(sub.newRequest))}</td>
+      <td>${jrEsc(jsAfter(sub.newRequest))}</td>
+      <td>${jrEsc(jsAverage(sub.requestTodo))}</td>
+      <td>${jrEsc(jsAfter(sub.requestTodo))}</td>
+    </tr>`).join('');
+  host.innerHTML = `${note}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
+      <thead><tr>
+        <th>Sub</th>
+        <th>Tickets</th>
+        <th>Média de criação</th>
+        <th>Criados depois das 18:00</th>
+        <th>Média em New</th>
+        <th>New depois das 18:00</th>
+        <th>Média New → Request</th>
+        <th>New → Request depois das 18:00</th>
+        <th>Média em Request</th>
+        <th>To do depois das 18:00</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
 }
 
 function jsReadFilters() {
+  const allDay = jsAllDayOn();
   const timeFrom = document.getElementById('jsFrom').value.slice(0, 5);
   const timeTo = document.getElementById('jsTo').value.slice(0, 5);
   const days = [...jsState.days];
-  if (!timeFrom || !timeTo || timeFrom >= timeTo) {
+  if (!allDay && (!timeFrom || !timeTo || timeFrom >= timeTo)) {
     return {
       error: timeFrom && timeTo && timeFrom >= timeTo
         ? 'O horário final precisa ser depois do inicial.'
@@ -1183,7 +1224,7 @@ function jsReadFilters() {
     };
   }
   if (!days.length) return { error: 'Escolha ao menos um dia.' };
-  return { timeFrom, timeTo, days };
+  return { allDay, timeFrom, timeTo, days };
 }
 
 async function jsConsult(event) {
@@ -1204,6 +1245,7 @@ async function jsConsult(event) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
+        allDay: filters.allDay,
         timeFrom: filters.timeFrom,
         timeTo: filters.timeTo,
         days: filters.days
@@ -1271,6 +1313,8 @@ function jsInit() {
   });
   document.getElementById('jsFrom').addEventListener('input', jsRenderSlots);
   document.getElementById('jsTo').addEventListener('input', jsRenderSlots);
+  const allDay = document.getElementById('jsAllDay');
+  if (allDay) allDay.addEventListener('change', jsApplyAllDay);
   form.addEventListener('submit', jsConsult);
 }
 

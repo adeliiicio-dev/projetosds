@@ -891,28 +891,55 @@ const SUBS_BLOCKS = [
   { code: 'SEPR', name: 'Peru', keys: ['peru', 'sepr'] }
 ];
 
+function nextIsoDate(iso) {
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 function assertSubsInput(input) {
   if (!input || typeof input !== 'object') fail(400, 'Filtros inválidos.');
+  const allDay = input.allDay === true;
   const timeFrom = String(input.timeFrom || '').trim().slice(0, 5);
   const timeTo = String(input.timeTo || '').trim().slice(0, 5);
   const days = Array.isArray(input.days) ? input.days.map(day => String(day || '').trim()) : [];
-  if (!isTime(timeFrom) || !isTime(timeTo)) fail(400, 'Informe a faixa de horário.');
-  if (toMinutes(timeFrom) >= toMinutes(timeTo)) fail(400, 'O horário final precisa ser depois do inicial.');
+  if (!allDay) {
+    if (!isTime(timeFrom) || !isTime(timeTo)) fail(400, 'Informe a faixa de horário.');
+    if (toMinutes(timeFrom) >= toMinutes(timeTo)) fail(400, 'O horário final precisa ser depois do inicial.');
+  }
   const uniqueDays = [...new Set(days)].sort();
   if (!uniqueDays.length) fail(400, 'Escolha ao menos um dia.');
   if (uniqueDays.length > 31 || uniqueDays.some(day => !isIsoDate(day))) fail(400, 'Dia inválido.');
-  return { timeFrom, timeTo, days: uniqueDays };
+  return {
+    timeFrom: allDay ? '00:00' : timeFrom,
+    timeTo: allDay ? '24:00' : timeTo,
+    days: uniqueDays,
+    allDay
+  };
+}
+
+function subsBounds(day, clean) {
+  if (clean.allDay) {
+    return {
+      start: jqlQuote(jiraStamp(day, '00:00')),
+      stop: jqlQuote(jiraStamp(nextIsoDate(day), '00:00'))
+    };
+  }
+  return {
+    start: jqlQuote(jiraStamp(day, clean.timeFrom)),
+    stop: jqlQuote(jiraStamp(day, clean.timeTo))
+  };
 }
 
 function buildSubsJql(filters) {
   const clean = assertSubsInput(filters);
   const project = `project = ${SUBS_PROJECT_KEY}`;
   const clauses = clean.days.flatMap(day => {
-    const start = jqlQuote(jiraStamp(day, clean.timeFrom));
-    const stop = jqlQuote(jiraStamp(day, clean.timeTo));
+    const bounds = subsBounds(day, clean);
     return [
-      `(${project} AND created >= ${start} AND created < ${stop})`,
-      `(${project} AND status changed AFTER ${start} BEFORE ${stop})`
+      `(${project} AND created >= ${bounds.start} AND created < ${bounds.stop})`,
+      `(${project} AND status changed AFTER ${bounds.start} BEFORE ${bounds.stop})`
     ];
   });
   return `${clauses.join(' OR ')} ORDER BY updated DESC`;
@@ -1055,7 +1082,8 @@ function subsReport(issues, filters, options = {}) {
     created: [],
     newStay: [],
     newRequest: [],
-    requestTodo: []
+    requestTodo: [],
+    tickets: new Set()
   }));
   const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
   (Array.isArray(issues) ? issues : []).forEach(issue => {
@@ -1075,6 +1103,8 @@ function subsReport(issues, filters, options = {}) {
     blocks.forEach(block => {
       const bucket = byCode.get(block.code);
       if (!bucket) return;
+      const key = issue && issue.key ? String(issue.key) : '';
+      if (key) bucket.tickets.add(key);
       if (createdHit) bucket.created.push(createdHit);
       bucket.newStay.push(...news);
       bucket.newRequest.push(...requestChanges);
@@ -1085,6 +1115,7 @@ function subsReport(issues, filters, options = {}) {
     subs: buckets.map(bucket => ({
       code: bucket.code,
       name: bucket.name,
+      tickets: bucket.tickets.size,
       created: clockSummary(bucket.created),
       newStay: durationSummary(bucket.newStay),
       newRequest: clockSummary(bucket.newRequest),

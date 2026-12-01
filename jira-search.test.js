@@ -825,6 +825,8 @@ async function testHttp() {
     const subsTab = page.body.slice(page.body.indexOf('id="jrTabSubs"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabSubs"')));
     assert.match(subsTab, /id="jsForm"/);
     assert.match(subsTab, /id="jsFrom"/);
+    assert.match(subsTab, /id="jsAllDay"/);
+    assert.match(subsTab, /O dia todo/);
     assert.match(subsTab, /id="jsDays"/);
     assert.equal(subsTab.includes('id="jsUser"'), false);
     assert.equal(subsTab.includes('Usuário'), false);
@@ -1534,6 +1536,13 @@ async function testSubsReport() {
   assert.ok(jql.includes('(project = LC AND status changed AFTER "2026/11/10 18:00" BEFORE "2026/11/10 19:00")'));
   assert.ok(jql.includes('(project = LC AND created >= "2026/11/11 18:00" AND created < "2026/11/11 19:00")'));
   assert.ok(jql.includes('(project = LC AND status changed AFTER "2026/11/11 18:00" BEFORE "2026/11/11 19:00")'));
+  const whole = jira.buildSubsJql({ allDay: true, timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-30', '2026-12-31'] });
+  assert.equal(whole.includes('DURING'), false);
+  assert.ok(whole.includes('(project = LC AND created >= "2026/11/30 00:00" AND created < "2026/12/01 00:00")'));
+  assert.ok(whole.includes('(project = LC AND status changed AFTER "2026/11/30 00:00" BEFORE "2026/12/01 00:00")'));
+  assert.ok(whole.includes('(project = LC AND created >= "2026/12/31 00:00" AND created < "2027/01/01 00:00")'));
+  assert.equal(whole.includes('19:00'), false);
+  jira.assertSubsInput({ allDay: true, days: ['2026-11-10'] });
   assert.deepEqual(jira.SUBS_FIELDS, ['summary', 'status', 'created']);
   jira.assertSubsInput({ timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
   assert.throws(() => jira.assertSubsInput({ timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-10'] }), /depois do inicial/);
@@ -1588,6 +1597,10 @@ async function testSubsReport() {
   ], filters, { asOf: '2026-11-10T19:00:00.000-0300' });
   const byCode = Object.fromEntries(report.subs.map(sub => [sub.code, sub]));
   assert.deepEqual(report.subs.map(sub => sub.code), ['SAMCOL', 'SECH', 'SEM', 'SEPR']);
+  assert.equal(byCode.SECH.tickets, 3);
+  assert.equal(byCode.SEPR.tickets, 1);
+  assert.equal(byCode.SAMCOL.tickets, 1);
+  assert.equal(byCode.SEM.tickets, 1);
   assert.equal(byCode.SECH.created.average, '18:30');
   assert.equal(byCode.SECH.created.count, 2);
   assert.equal(byCode.SECH.created.after18, 2);
