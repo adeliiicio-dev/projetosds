@@ -1188,7 +1188,6 @@ function jsRenderReport() {
       <td>${jrEsc(jsAverage(sub.created))}</td>
       <td>${jrEsc(jsAfter(sub.created))}</td>
       <td>${jrEsc(jsAverage(sub.newStay))}</td>
-      <td>${jrEsc(jsAfter(sub.newStay))}</td>
       <td>${jrEsc(jsAverage(sub.newRequest))}</td>
       <td>${jrEsc(jsAfter(sub.newRequest))}</td>
       <td>${jrEsc(jsAverage(sub.requestTodo))}</td>
@@ -1199,9 +1198,8 @@ function jsRenderReport() {
         <th>Sub</th>
         <th>Tickets</th>
         <th>Média de criação</th>
-        <th>Criados depois das 18:00</th>
+        <th>Criados depois das 18:00 (new)</th>
         <th>Média em New</th>
-        <th>New depois das 18:00</th>
         <th>Média New → Request</th>
         <th>New → Request depois das 18:00</th>
         <th>Média em Request</th>

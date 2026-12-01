@@ -1593,11 +1593,28 @@ async function testSubsReport() {
       subsidiary: 'Brasil',
       created: '2026-11-10T18:20:00.000-0300',
       status: 'New'
+    }),
+    subsIssue('LC-9', {
+      subsidiary: 'Chile',
+      created: '2026-11-09T12:00:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-10T18:30:00.000-0300', from: 'New', to: 'Request' },
+        { at: '2026-11-10T18:45:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-10', {
+      subsidiary: 'Chile',
+      created: '2026-11-11T01:30:00.000Z',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-10T18:15:00.000-0300', from: 'New', to: 'Request' }
+      ]
     })
   ], filters, { asOf: '2026-11-10T19:00:00.000-0300' });
   const byCode = Object.fromEntries(report.subs.map(sub => [sub.code, sub]));
   assert.deepEqual(report.subs.map(sub => sub.code), ['SAMCOL', 'SECH', 'SEM', 'SEPR']);
-  assert.equal(byCode.SECH.tickets, 3);
+  assert.equal(byCode.SECH.tickets, 4);
   assert.equal(byCode.SEPR.tickets, 1);
   assert.equal(byCode.SAMCOL.tickets, 1);
   assert.equal(byCode.SEM.tickets, 1);
@@ -1607,9 +1624,9 @@ async function testSubsReport() {
   assert.equal(byCode.SECH.newStay.average, '10min');
   assert.equal(byCode.SECH.newStay.count, 1);
   assert.equal(byCode.SECH.newStay.after18, 1);
-  assert.equal(byCode.SECH.newRequest.average, '18:20');
-  assert.equal(byCode.SECH.newRequest.count, 1);
-  assert.equal(byCode.SECH.newRequest.after18, 1);
+  assert.equal(byCode.SECH.newRequest.average, '18h 18min');
+  assert.equal(byCode.SECH.newRequest.count, 2);
+  assert.equal(byCode.SECH.newRequest.after18, 2);
   assert.equal(byCode.SECH.requestTodo.average, '25min');
   assert.equal(byCode.SECH.requestTodo.count, 2);
   assert.equal(byCode.SECH.requestTodo.after18, 2);
@@ -1718,7 +1735,7 @@ async function testSubsSearch() {
     const chile = oneData.subs.find(sub => sub.code === 'SECH');
     assert.equal(chile.created.average, '18:10');
     assert.equal(chile.created.after18, 1);
-    assert.equal(chile.newRequest.average, '18:20');
+    assert.equal(chile.newRequest.average, '18h 20min');
     assert.equal(chile.requestTodo.average, '20min');
     assert.equal(oneData.subs.find(sub => sub.code === 'SEPR').created.count, 0);
 

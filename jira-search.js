@@ -972,12 +972,13 @@ function formatDuration(ms) {
   return `${minutes}min`;
 }
 
-function averageClock(items) {
+function averageClock(items, style) {
   if (!items.length) return '';
   const mean = items.reduce((sum, item) => sum + item.minutes, 0) / items.length;
   const rounded = Math.round(mean);
   const hour = Math.floor(rounded / 60);
   const minute = ((rounded % 60) + 60) % 60;
+  if (style === 'label') return `${hour}h ${String(minute).padStart(2, '0')}min`;
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
@@ -987,12 +988,17 @@ function averageDuration(items) {
   return formatDuration(mean);
 }
 
-function clockSummary(items) {
+function clockSummary(items, style) {
   return {
-    average: averageClock(items),
+    average: averageClock(items, style),
     count: items.length,
     after18: items.filter(item => item.minutes > SUBS_AFTER_MINUTE).length
   };
+}
+
+function createdOnSelectedDays(created, days) {
+  const parts = clockParts(created);
+  return !!(parts && days.includes(parts.date));
 }
 
 function durationSummary(items) {
@@ -1090,6 +1096,7 @@ function subsReport(issues, filters, options = {}) {
     const fields = issue && issue.fields ? issue.fields : {};
     const blocks = subsForText(readSubsidiary(fields, fieldId));
     if (!blocks.length) return;
+    if (!createdOnSelectedDays(fields.created, clean.days)) return;
     const createdParts = clockParts(fields.created);
     const createdHit = createdParts && windowHit(createdParts, windows)
       ? { minutes: createdParts.minutes }
@@ -1118,7 +1125,7 @@ function subsReport(issues, filters, options = {}) {
       tickets: bucket.tickets.size,
       created: clockSummary(bucket.created),
       newStay: durationSummary(bucket.newStay),
-      newRequest: clockSummary(bucket.newRequest),
+      newRequest: clockSummary(bucket.newRequest, 'label'),
       requestTodo: durationSummary(bucket.requestTodo)
     }))
   };
