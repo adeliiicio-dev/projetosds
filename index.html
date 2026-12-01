@@ -501,11 +501,7 @@
               <h4 class="m-0">Filtros</h4>
             </div>
             <div class="row g-3">
-              <div class="col-lg-4">
-                <label class="form-label" for="jsUser">Usuário</label>
-                <input id="jsUser" class="form-control" placeholder="Nomes no Jira, separados por vírgula" autocomplete="off">
-              </div>
-              <div class="col-lg-4">
+              <div class="col-lg-6">
                 <label class="form-label" for="jsFrom">Faixa de horário</label>
                 <div class="d-flex gap-2">
                   <input id="jsFrom" class="form-control" type="time" value="18:00" required>
@@ -513,7 +509,7 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-2" id="jsSlots"></div>
               </div>
-              <div class="col-lg-4">
+              <div class="col-lg-6">
                 <span class="form-label d-block">Dias</span>
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                   <button type="button" class="btn btn-sm btn-outline-secondary" id="jsPrevWeek">Semana anterior</button>
@@ -524,7 +520,7 @@
                 <div class="jr-extra" id="jsExtraDays"></div>
               </div>
             </div>
-            <p class="muted mt-3 mb-3">A faixa segue o relógio de Brasília. A busca traz os tickets do projeto nesses dias e nesse horário. O nome do usuário não filtra quem analisou o ticket.</p>
+            <p class="muted mt-3 mb-3">A faixa segue o relógio de Brasília. A busca traz os tickets do projeto LAO CoE (LC) nesses dias e nesse horário.</p>
             <button type="submit" class="btn btn-samsung" id="jsSearch"><i class="bi bi-search"></i> Consultar</button>
           </form>
           <div id="jsReport"></div>
@@ -545,7 +541,7 @@
   <script src="knox.js?v=3"></script>
   <script src="prioridades.js?v=10"></script>
   <script src="reports.js?v=15"></script>
-  <script src="jira-search.js?v=20"></script>
-  <script src="jira-ui.js?v=34"></script>
+  <script src="jira-search.js?v=21"></script>
+  <script src="jira-ui.js?v=35"></script>
 </body>
 </html>

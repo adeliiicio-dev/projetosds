@@ -907,12 +907,17 @@ function assertSubsInput(input) {
 function buildSubsJql(filters) {
   const clean = assertSubsInput(filters);
   const end = minuteBefore(clean.timeTo);
-  const when = clean.days.map(day => {
+  const project = `project = ${SUBS_PROJECT_KEY}`;
+  const clauses = clean.days.flatMap(day => {
     const start = jqlQuote(jiraStamp(day, clean.timeFrom));
     const stop = jqlQuote(jiraStamp(day, end));
-    return `created DURING (${start}, ${stop}) OR status changed DURING (${start}, ${stop})`;
-  }).join(' OR ');
-  return `project = ${SUBS_PROJECT_KEY} AND (${when}) ORDER BY updated DESC`;
+    const span = `(${start}, ${stop})`;
+    return [
+      `(${project} AND created DURING ${span})`,
+      `(${project} AND status changed DURING ${span})`
+    ];
+  });
+  return `${clauses.join(' OR ')} ORDER BY updated DESC`;
 }
 
 function isNewName(value) {

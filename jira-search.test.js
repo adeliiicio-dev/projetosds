@@ -824,7 +824,10 @@ async function testHttp() {
     assert.equal(notesTab.includes('id="jrForm"'), false);
     const subsTab = page.body.slice(page.body.indexOf('id="jrTabSubs"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabSubs"')));
     assert.match(subsTab, /id="jsForm"/);
-    assert.match(subsTab, /id="jsUser"/);
+    assert.match(subsTab, /id="jsFrom"/);
+    assert.match(subsTab, /id="jsDays"/);
+    assert.equal(subsTab.includes('id="jsUser"'), false);
+    assert.equal(subsTab.includes('Usuário'), false);
     assert.match(subsTab, /id="jsReport"/);
     assert.equal(subsTab.includes('id="jrForm"'), false);
     assert.equal(jiraTab.includes('id="jsForm"'), false);
@@ -1526,9 +1529,11 @@ async function testSubsReport() {
   const jql = jira.buildSubsJql({ ...filters, days: ['2026-11-10', '2026-11-11'] });
   assert.equal(jql.includes('Ada'), false);
   assert.equal(jql.includes('status changed BY'), false);
-  assert.equal(jql.startsWith('project = LC AND ('), true);
-  assert.ok(jql.includes('created DURING ("2026/11/10 18:00", "2026/11/10 18:59")'));
-  assert.ok(jql.includes('status changed DURING ("2026/11/11 18:00", "2026/11/11 18:59")'));
+  assert.equal(/project\s*=\s*(?:"LAO CoE \(LC\)"|LC)\s+DURING/.test(jql), false);
+  assert.ok(jql.includes('(project = LC AND created DURING ("2026/11/10 18:00", "2026/11/10 18:59"))'));
+  assert.ok(jql.includes('(project = LC AND status changed DURING ("2026/11/10 18:00", "2026/11/10 18:59"))'));
+  assert.ok(jql.includes('(project = LC AND created DURING ("2026/11/11 18:00", "2026/11/11 18:59"))'));
+  assert.ok(jql.includes('(project = LC AND status changed DURING ("2026/11/11 18:00", "2026/11/11 18:59"))'));
   assert.deepEqual(jira.SUBS_FIELDS, ['summary', 'status', 'created']);
   jira.assertSubsInput({ timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
   assert.throws(() => jira.assertSubsInput({ timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-10'] }), /depois do inicial/);
@@ -1648,7 +1653,9 @@ async function testSubsSearch() {
       const body = JSON.parse(options.body);
       assert.ok(body.fields.includes('created'));
       assert.ok(body.fields.includes('customfield_10234'));
-      assert.equal(body.jql.includes('project = LC'), true);
+      assert.equal(body.jql.includes('(project = LC AND created DURING'), true);
+      assert.equal(body.jql.includes('(project = LC AND status changed DURING'), true);
+      assert.equal(/project\s*=\s*LC\s+DURING/.test(body.jql), false);
       assert.equal(body.jql.includes('Ada'), false);
       assert.equal(body.jql.includes('status changed BY'), false);
       return {

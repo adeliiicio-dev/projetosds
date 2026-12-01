@@ -1239,9 +1239,6 @@ function jsInit() {
   const today = jrToday();
   jsState.weekStart = jrMonday(today);
   jsState.days = new Set([today]);
-  const savedUser = jrLoadUser();
-  const user = document.getElementById('jsUser');
-  if (savedUser && user && !user.value) user.value = savedUser;
   jsRenderSlots();
   jsRenderDays();
   jsRenderReport();
