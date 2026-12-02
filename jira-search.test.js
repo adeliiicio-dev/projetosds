@@ -828,9 +828,13 @@ async function testHttp() {
     assert.match(page.body, /id="rpDays"/);
     assert.match(page.body, /data-jr-tab="jira"/);
     assert.match(page.body, /data-jr-tab="subs"/);
+    assert.match(page.body, /data-jr-tab="browse"/);
     assert.match(page.body, /data-jr-tab="notes"/);
     assert.match(page.body, />Jira triagem</);
     assert.match(page.body, />Jira Subs</);
+    const tabBar = page.body.slice(page.body.indexOf('id="jrReportTabs"'), page.body.indexOf('id="jrTabJira"'));
+    assert.ok(tabBar.indexOf('>Jira Subs<') < tabBar.indexOf('>Jira<'));
+    assert.ok(tabBar.indexOf('>Jira<') < tabBar.indexOf('>Anotações<'));
     const jiraTab = page.body.slice(page.body.indexOf('id="jrTabJira"'), page.body.indexOf('id="jrTabNotes"'));
     const notesTab = page.body.slice(page.body.indexOf('id="jrTabNotes"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabNotes"')));
     assert.match(jiraTab, /id="jrForm"/);
@@ -864,7 +868,16 @@ async function testHttp() {
   assert.equal(weeklyForm.includes('id="jrClarification"'), false);
   assert.match(jiraTab, /id="jrClarification"/);
   assert.ok(jiraTab.indexOf('id="jrForm"') < jiraTab.indexOf('id="jrClarification"'));
-  assert.ok(jiraTab.indexOf('id="jrClarification"') < jiraTab.indexOf('id="jrInspectForm"'));
+  assert.equal(jiraTab.includes('id="jrInspectForm"'), false);
+  assert.equal(jiraTab.includes('Um ticket'), false);
+  const browseTab = page.body.slice(page.body.indexOf('id="jrTabBrowse"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabBrowse"')));
+  assert.match(browseTab, /id="jrInspectForm"/);
+  assert.match(browseTab, /Um ticket/);
+  assert.match(browseTab, /id="jlSub"/);
+  assert.match(browseTab, /id="jlLabel"/);
+  assert.match(browseTab, /Pesquisa avançada/);
+  assert.equal(browseTab.includes('id="jrUser"'), false);
+  assert.equal(browseTab.includes('id="jrFrom"'), false);
   assert.equal(notesTab.includes('id="jrClarification"'), false);
     assert.match(page.body, /Anotações/);
     assert.equal(page.body.includes('id="rpPasteCard"'), false);
@@ -1828,6 +1841,165 @@ async function testSubsSearch() {
   }
 }
 
+function testBrowseRows() {
+  const jql = jira.buildBrowseJql({ sub: 'SECH', label: 'night' }, 'customfield_10234');
+  assert.equal(jql.includes('DURING'), false);
+  assert.equal(jql.includes('status changed'), false);
+  assert.ok(jql.startsWith('project = LC AND ('));
+  assert.ok(jql.includes('cf[10234] = "Chile"'));
+  assert.ok(jql.includes('cf[10234] = "SECH"'));
+  assert.ok(jql.includes(' AND labels = "night"'));
+  const labelOnly = jira.buildBrowseJql({ label: 'a"b' }, '');
+  assert.equal(labelOnly.includes('cf['), false);
+  assert.ok(labelOnly.includes('project = LC AND labels = "a\\"b"'));
+  assert.throws(() => jira.buildBrowseJql({}), /sub ou o label/);
+  assert.throws(() => jira.buildBrowseJql({ sub: 'Brasil' }), /sub conhecida/);
+  const rows = jira.browseRows([
+    {
+      key: 'LC-40',
+      fields: {
+        summary: 'Portal curto',
+        description: 'Texto longo que não entra na tabela',
+        status: { name: 'To Do' },
+        labels: ['night'],
+        COE_subsidiaries: 'SECH'
+      },
+      changelog: {
+        histories: [
+          { created: '2026-11-10T10:00:00.000-0300', items: [{ field: 'status', fromString: 'New', toString: 'Request' }] },
+          { created: '2026-11-10T12:00:00.000-0300', items: [{ field: 'status', fromString: 'Request', toString: 'To do' }] }
+        ]
+      }
+    },
+    {
+      key: 'LC-41',
+      fields: { summary: 'Fora', status: { name: 'New' }, labels: ['night'], COE_subsidiaries: 'Brasil' }
+    }
+  ], { sub: 'Chile', label: 'night' }, { advanced: true });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].key, 'LC-40');
+  assert.equal(rows[0].summary, 'Portal curto');
+  assert.equal(rows[0].description, undefined);
+  assert.equal(rows[0].sub, 'SECH');
+  assert.equal(rows[0].status, 'To Do');
+  assert.deepEqual(rows[0].path, ['New', 'Request', 'To do']);
+  const plain = jira.browseRows([
+    { key: 'LC-42', fields: { summary: 'Só label', status: { name: 'New' }, labels: ['fila'], COE_subsidiaries: 'Peru' } }
+  ], { label: 'fila' });
+  assert.equal(plain.length, 1);
+  assert.equal(plain[0].path, undefined);
+}
+
+async function testBrowseSearch() {
+  const saved = { JIRA_URL: process.env.JIRA_URL, BEARER_TOKEN: process.env.BEARER_TOKEN };
+  const token = 'local-test-token';
+  process.env.JIRA_URL = 'http://jira.example/jira';
+  process.env.BEARER_TOKEN = token;
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const href = String(url);
+    calls.push({ url: href, method: options.method, body: options.body || '' });
+    if (href.endsWith('/rest/api/2/field')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify([{ id: 'customfield_10234', name: 'COE_subsidiaries' }]) };
+    }
+    const changelog = href.match(/\/issue\/(LC-\d+)(?:\?|$)/);
+    if (options.method === 'GET' && changelog) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          changelog: {
+            histories: [
+              { created: '2026-11-10T10:00:00.000-0300', items: [{ field: 'status', fromString: 'New', toString: 'Request' }] },
+              { created: '2026-11-10T12:00:00.000-0300', items: [{ field: 'status', fromString: 'Request', toString: 'To do' }] }
+            ]
+          }
+        })
+      };
+    }
+    if (href.endsWith('/rest/api/2/search') && options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      assert.equal(body.jql.includes('DURING'), false);
+      assert.equal(body.jql.includes('project = LC'), true);
+      assert.ok(body.fields.includes('summary'));
+      assert.ok(body.fields.includes('labels'));
+      assert.ok(body.fields.includes('customfield_10234'));
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total: 2,
+          issues: [
+            {
+              key: 'LC-40',
+              fields: {
+                summary: `Portal ${token}`,
+                description: `Longo ${token}`,
+                status: { name: 'To Do' },
+                labels: ['night'],
+                customfield_10234: { value: 'Chile' }
+              }
+            },
+            {
+              key: 'LC-41',
+              fields: {
+                summary: 'Outro',
+                status: { name: 'New' },
+                labels: ['day'],
+                customfield_10234: { value: 'Brasil' }
+              }
+            }
+          ]
+        })
+      };
+    }
+    throw new Error(`caminho inesperado ${options.method} ${url}`);
+  };
+  const { app, port } = await listen(server.createHandler({ fetchImpl, metricsPath: EMPTY_METRICS }));
+  try {
+    const missing = await requestOnce(port, 'GET', '/api/jira/browse');
+    assert.equal(missing.status, 405);
+    const empty = await requestOnce(port, 'POST', '/api/jira/browse', JSON.stringify({}));
+    assert.equal(empty.status, 400);
+    assert.equal(calls.length, 0);
+    const basic = await requestOnce(port, 'POST', '/api/jira/browse', JSON.stringify({ sub: 'SECH', label: 'night' }));
+    assert.equal(basic.status, 200);
+    assert.equal(basic.body.includes(token), false);
+    const basicData = JSON.parse(basic.body);
+    const basicJql = basicData.jql;
+    assert.equal(basicJql.includes('DURING'), false);
+    assert.ok(basicJql.includes('project = LC AND ('));
+    assert.ok(basicJql.includes('cf[10234] = "Chile"'));
+    assert.ok(basicJql.includes('cf[10234] = "SECH"'));
+    assert.ok(basicJql.includes(' AND labels = "night"'));
+    assert.equal(calls.some(call => call.method === 'GET' && call.url.includes('/issue/LC-40')), false);
+    assert.equal(basicData.issues.length, 1);
+    assert.equal(basicData.issues[0].key, 'LC-40');
+    assert.equal(basicData.issues[0].summary, 'Portal …');
+    assert.equal(basicData.issues[0].status, 'To Do');
+    assert.equal(basicData.issues[0].sub, 'Chile');
+    assert.equal(basicData.issues[0].path, undefined);
+    assert.equal(basicData.project, 'LAO CoE (LC)');
+    calls.length = 0;
+    const advanced = await requestOnce(port, 'POST', '/api/jira/browse', JSON.stringify({ label: 'night', advanced: true }));
+    assert.equal(advanced.status, 200);
+    const advancedData = JSON.parse(advanced.body);
+    assert.equal(advancedData.jql.includes('labels = "night"'), true);
+    assert.equal(advancedData.jql.includes('cf['), false);
+    assert.equal(calls.filter(call => call.url.includes('/issue/LC-40')).length, 1);
+    assert.equal(calls.filter(call => call.url.includes('/issue/LC-41')).length, 1);
+    const row = advancedData.issues.find(item => item.key === 'LC-40');
+    assert.deepEqual(row.path, ['New', 'Request', 'To do']);
+    assert.equal(advancedData.issues.some(item => item.key === 'LC-41'), false);
+  } finally {
+    await new Promise(resolve => app.close(resolve));
+    ['JIRA_URL', 'BEARER_TOKEN'].forEach(key => {
+      if (saved[key] == null) delete process.env[key];
+      else process.env[key] = saved[key];
+    });
+  }
+}
+
 async function main() {
   await testJql();
   await testWindowsAndMoves();
@@ -1840,6 +2012,8 @@ async function main() {
   await testClarificationSearch();
   await testSubsReport();
   await testSubsSearch();
+  testBrowseRows();
+  await testBrowseSearch();
   testSources();
   console.log('jira search tests ok');
 }

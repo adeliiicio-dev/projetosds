@@ -1022,6 +1022,121 @@ async function jrConsult(event) {
   }
 }
 
+const jlState = { loading: false, error: '', report: null };
+
+function jlRender() {
+  const host = document.getElementById('jlReport');
+  const button = document.getElementById('jlSearch');
+  const advanced = !!(document.getElementById('jlAdvanced') && document.getElementById('jlAdvanced').checked);
+  if (button) {
+    button.disabled = jlState.loading;
+    button.innerHTML = jlState.loading
+      ? '<i class="bi bi-hourglass-split"></i> Consultando…'
+      : '<i class="bi bi-search"></i> Consultar';
+  }
+  if (!host) return;
+  if (jlState.loading) {
+    host.innerHTML = '<p class="muted mb-0">Consultando o Jira…</p>';
+    return;
+  }
+  if (jlState.error) {
+    host.innerHTML = `<div class="result-banner result-fail"><i class="bi bi-exclamation-triangle-fill"></i><div><div class="result-title">Consulta não concluída</div><div class="result-sub">${jrEsc(jlState.error)}</div></div></div>`;
+    return;
+  }
+  const report = jlState.report;
+  if (!report) {
+    host.innerHTML = '<p class="muted mb-0">Informe a sub, o label, ou os dois.</p>';
+    return;
+  }
+  const issues = Array.isArray(report.issues) ? report.issues : [];
+  const note = report.truncated ? '<p class="muted mb-3">A busca atingiu o limite e pode haver mais tickets.</p>' : '';
+  const pathHead = advanced ? '<th>Status percorridos</th>' : '';
+  const rows = issues.map(row => {
+    const path = advanced
+      ? `<td>${jrEsc(Array.isArray(row.path) && row.path.length ? row.path.join(', ') : '—')}</td>`
+      : '';
+    return `<tr>
+      <td>${jrKeyCell(row)}</td>
+      <td>${jrEsc(row.summary || '—')}</td>
+      <td>${jrEsc(row.sub || '—')}</td>
+      <td>${jrEsc(row.status || '—')}</td>
+      ${path}
+    </tr>`;
+  }).join('');
+  const body = rows || '<tr><td colspan="5" class="muted">Nenhum ticket para este filtro.</td></tr>';
+  host.innerHTML = `${note}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
+      <thead><tr>
+        <th>Ticket</th>
+        <th>Descrição</th>
+        <th>Sub</th>
+        <th>Status</th>
+        ${pathHead}
+      </tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+}
+
+async function jlConsult(event) {
+  if (event) event.preventDefault();
+  if (jlState.loading) return;
+  const subInput = document.getElementById('jlSub');
+  const labelInput = document.getElementById('jlLabel');
+  const sub = subInput ? subInput.value.trim() : '';
+  const label = labelInput ? labelInput.value.trim() : '';
+  const advanced = !!(document.getElementById('jlAdvanced') && document.getElementById('jlAdvanced').checked);
+  if (!sub && !label) {
+    jlState.error = 'Informe a sub ou o label.';
+    jlState.report = null;
+    jlRender();
+    return;
+  }
+  jlState.loading = true;
+  jlState.error = '';
+  jlRender();
+  try {
+    const response = await fetch('/api/jira/browse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ sub, label, advanced }),
+      signal: AbortSignal.timeout(JR_SEARCH_TIMEOUT_MS)
+    });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    if (!response.ok) throw new Error(data && data.error || 'Não foi possível consultar o Jira.');
+    jlState.report = {
+      truncated: !!(data && data.truncated),
+      issues: Array.isArray(data && data.issues) ? data.issues : []
+    };
+    jlState.error = '';
+  } catch (err) {
+    jlState.report = null;
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      jlState.error = 'O Jira demorou demais para responder.';
+    } else if (!err || err.message === 'Failed to fetch' || /NetworkError|Failed to fetch/i.test(err.message || '')) {
+      jlState.error = 'Não foi possível consultar o Jira. Abra a ferramenta com node server.js.';
+    } else {
+      jlState.error = err.message || 'Não foi possível consultar o Jira.';
+    }
+  } finally {
+    jlState.loading = false;
+    jlRender();
+  }
+}
+
+function jlInit() {
+  const form = document.getElementById('jlForm');
+  if (!form) return;
+  form.addEventListener('submit', jlConsult);
+  const advanced = document.getElementById('jlAdvanced');
+  if (!advanced) return;
+  advanced.addEventListener('change', () => {
+    const issues = jlState.report && Array.isArray(jlState.report.issues) ? jlState.report.issues : [];
+    const needsPath = advanced.checked && issues.length && issues.some(row => !Array.isArray(row.path));
+    if (needsPath) jlConsult();
+    else jlRender();
+  });
+}
+
 async function jrInspectTicket(event) {
   event.preventDefault();
   const output = document.getElementById('jrInspectOut');
@@ -1447,6 +1562,7 @@ if (typeof document !== 'undefined') {
     jrApplyQueryMode();
     jrLoadSaved();
     jsInit();
+    jlInit();
 
     document.getElementById('jrPrevWeek').addEventListener('click', () => {
       jrState.weekStart = jrAddDays(jrState.weekStart, -7);
@@ -1507,7 +1623,7 @@ if (typeof document !== 'undefined') {
       const tab = event.target.closest('[data-jr-tab]');
       if (!tab) return;
       const selected = tab.dataset.jrTab;
-      const panels = { jira: 'jrTabJira', subs: 'jrTabSubs', notes: 'jrTabNotes' };
+      const panels = { jira: 'jrTabJira', subs: 'jrTabSubs', browse: 'jrTabBrowse', notes: 'jrTabNotes' };
       Object.entries(panels).forEach(([name, id]) => {
         const panel = document.getElementById(id);
         if (panel) panel.hidden = name !== selected;

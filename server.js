@@ -706,6 +706,34 @@ async function runSubs(input, fetchImpl = global.fetch) {
   };
 }
 
+async function runBrowse(input, fetchImpl = global.fetch) {
+  const advanced = !!(input && input.advanced === true);
+  jira.assertBrowseInput(input);
+  const config = jiraConfig();
+  const catalog = await loadFieldCatalog(config, fetchImpl);
+  const subsidiaryField = jira.subsidiaryFieldId(catalog);
+  const jql = jira.buildBrowseJql(input, subsidiaryField);
+  const fields = ['summary', 'status', 'labels'].concat(subsidiaryField ? [subsidiaryField] : []);
+  const collected = await jira.collectIssues(body => jiraPost(config, body, fetchImpl), jql, fields);
+  if (advanced) {
+    for (const issue of collected.issues) {
+      const key = issue && issue.key ? String(issue.key) : '';
+      if (key) issue.changelog = { histories: await loadChangelog(config, key, fetchImpl) };
+    }
+  }
+  const rows = jira.browseRows(collected.issues, input, { fieldId: subsidiaryField, advanced });
+  return {
+    jql,
+    truncated: collected.truncated,
+    project: 'LAO CoE (LC)',
+    advanced,
+    issues: jira.stripSecrets(rows, config.token).map(row => ({
+      ...row,
+      url: browseUrl(config.baseUrl, row.key)
+    }))
+  };
+}
+
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -836,6 +864,21 @@ async function handleRequest(req, res, options) {
     sendJson(res, 200, result);
     return;
   }
+  if (url.pathname === '/api/jira/browse') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Use POST.' });
+      return;
+    }
+    const raw = await readBody(req);
+    let body;
+    try { body = JSON.parse(raw || '{}'); } catch {
+      sendJson(res, 400, { error: 'JSON inválido.' });
+      return;
+    }
+    const result = await runBrowse(body, options.fetchImpl || global.fetch);
+    sendJson(res, 200, result);
+    return;
+  }
   if (url.pathname === '/api/jira/notes') {
     if (req.method !== 'POST') {
       sendJson(res, 405, { error: 'Use POST.' });
@@ -910,6 +953,7 @@ module.exports = {
   runSearch,
   runClarification,
   runSubs,
+  runBrowse,
   publicMessage,
   DAY_PAUSE_MS
 };

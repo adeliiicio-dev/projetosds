@@ -1173,6 +1173,84 @@ function subsReport(issues, filters, options = {}) {
   };
 }
 
+function browseField(fieldId) {
+  const id = validFieldId(fieldId);
+  const match = id.match(/^customfield_(\d+)$/);
+  if (match) return `cf[${match[1]}]`;
+  if (id) return id;
+  return '"COE_subsidiaries"';
+}
+
+function assertBrowseInput(input) {
+  if (!input || typeof input !== 'object') fail(400, 'Filtros inválidos.');
+  const sub = String(input.sub || '').trim();
+  const label = String(input.label || '').trim();
+  if (!sub && !label) fail(400, 'Informe a sub ou o label.');
+  if (sub.length > 80 || label.length > 255 || /[\u0000-\u001f]/.test(sub) || /[\u0000-\u001f]/.test(label)) {
+    fail(400, 'Filtro inválido.');
+  }
+  const blocks = sub ? subsForText(sub) : [];
+  if (sub && !blocks.length) fail(400, 'Informe uma sub conhecida: Chile, Peru, Colombia ou Mexico.');
+  return { sub, label, blocks };
+}
+
+function buildBrowseJql(filters, fieldId) {
+  const clean = assertBrowseInput(filters);
+  const parts = [`project = ${SUBS_PROJECT_KEY}`];
+  if (clean.blocks.length) {
+    const field = browseField(fieldId);
+    const values = [];
+    clean.blocks.forEach(block => {
+      [block.name, block.code].forEach(value => {
+        if (!values.includes(value)) values.push(value);
+      });
+    });
+    parts.push(`(${values.map(value => `${field} = ${jqlQuote(value)}`).join(' OR ')})`);
+  }
+  if (clean.label) parts.push(`labels = ${jqlQuote(clean.label)}`);
+  return `${parts.join(' AND ')} ORDER BY updated DESC`;
+}
+
+function statusPath(issue) {
+  const fields = issue && issue.fields ? issue.fields : {};
+  const names = [];
+  const push = name => {
+    const text = String(name || '').trim();
+    if (!text || foldStatus(names[names.length - 1]) === foldStatus(text)) return;
+    names.push(text);
+  };
+  sortedStatusHistory(issue).forEach((move, index) => {
+    if (index === 0) push(move.from);
+    push(move.to);
+  });
+  push(statusName(fields.status));
+  return names;
+}
+
+function browseRows(issues, filters, options = {}) {
+  const clean = assertBrowseInput(filters);
+  const fieldId = options.fieldId || '';
+  const wanted = new Set(clean.blocks.map(block => block.code));
+  return (Array.isArray(issues) ? issues : []).map(issue => {
+    const fields = issue && issue.fields ? issue.fields : {};
+    const subText = readSubsidiary(fields, fieldId);
+    const shownSub = subText === '(vazio)' ? '' : subText;
+    if (wanted.size && !subsForText(shownSub).some(block => wanted.has(block.code))) return null;
+    if (clean.label) {
+      const labels = Array.isArray(fields.labels) ? fields.labels.map(item => String(item)) : [];
+      if (!labels.includes(clean.label)) return null;
+    }
+    const row = {
+      key: issue && issue.key ? String(issue.key) : '',
+      summary: typeof fields.summary === 'string' ? fields.summary : '',
+      sub: shownSub,
+      status: statusName(fields.status)
+    };
+    if (options.advanced) row.path = statusPath(issue);
+    return row;
+  }).filter(Boolean);
+}
+
 const jiraSearchApi = {
   JIRA_PAGE_SIZE,
   JIRA_MAX_ISSUES,
@@ -1201,6 +1279,9 @@ const jiraSearchApi = {
   assertSubsInput,
   buildSubsJql,
   subsReport,
+  assertBrowseInput,
+  buildBrowseJql,
+  browseRows,
   statusMoveKind,
   zonedParts,
   instantInWindows,
