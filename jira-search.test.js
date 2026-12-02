@@ -1117,6 +1117,10 @@ function testSources() {
   assert.equal(ui.includes('rpBars'), false);
   assert.equal(ui.includes('rpMatrixChart'), false);
   assert.match(ui, /Todas Subs/);
+  const lead = ui.slice(ui.indexOf('function jrLeadSentences'), ui.indexOf('function jrFoldSub'));
+  assert.equal(lead.indexOf('Night report') < lead.indexOf('most priority requests'), true);
+  assert.equal(lead.slice(0, lead.indexOf('Night report')).includes('most priority requests'), false);
+  assert.match(lead, /18:00–22:00/);
   assert.match(ui, /\['Chile', 'Peru', 'Colombia', 'Mexico'\]/);
   assert.equal(ui.includes('Salvar este dia'), false);
   assert.equal(ui.includes('Quantidade de tickets por dia no horário'), false);

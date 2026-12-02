@@ -520,23 +520,95 @@ function jrAllMetrics() {
   return jiraSearch.metricsForRows(jrState.issues, jrCurrentUser(), 'all', jrState.range);
 }
 
-function jrNightOverlap(bands) {
-  return (bands || []).some(band => Number(band.to) > 18 * 60 && Number(band.from) < 24 * 60);
+function jrChangeMinutes(change) {
+  if (!change) return null;
+  if (Number.isFinite(Number(change.minutes))) return Number(change.minutes);
+  if (typeof jiraSearch === 'undefined' || !jiraSearch.zonedParts) return null;
+  const parts = jiraSearch.zonedParts(change.at);
+  return parts ? parts.minutes : null;
 }
 
-function jrLeadSentences() {
-  const metrics = jrAllMetrics();
-  const dates = jrPeriodDates();
-  const night = jrNightOverlap(metrics.bands);
-  const subs = JR_SLIDE.map(item => {
-    const stats = jrStatsFor(item.sub);
-    return {
-      label: item.code,
-      tickets: stats.todo + stats.clarification,
-      priority: night ? jrPriorityCount(item.sub, dates) : 0
-    };
+function jrInNight(change) {
+  const minutes = jrChangeMinutes(change);
+  return minutes != null && minutes >= 18 * 60 && minutes < 22 * 60;
+}
+
+function jrNightRows(rows) {
+  return (rows || []).map(row => {
+    const changes = ((row && row.payload && row.payload.statusChanges) || []).filter(change => (
+      jrInNight(change) && (change.kind === 'todo' || change.kind === 'clarification')
+    ));
+    if (!changes.length) return null;
+    return { ...row, payload: { ...(row.payload || {}), statusChanges: changes } };
+  }).filter(Boolean);
+}
+
+function jrNightIndexes(bands) {
+  return (bands || []).reduce((list, band, index) => {
+    if (Number(band.from) >= 18 * 60 && Number(band.to) <= 22 * 60) list.push(index);
+    return list;
+  }, []);
+}
+
+function jrNightSaved() {
+  const days = jrSavedForCurrent().filter(day => jrState.picked.has(jrDayKey(day)));
+  const weekdays = [0, 0, 0, 0, 0, 0, 0];
+  const bandAt = new Map();
+  const bands = [];
+  const hours = [];
+  const totals = new Map(JR_SLIDE.map(item => [item.code, 0]));
+  days.forEach(day => {
+    const slice = day.counts && day.counts.all;
+    if (!slice) return;
+    const sliceBands = jrSliceBands(slice);
+    const indexes = jrNightIndexes(sliceBands);
+    let dayTotal = 0;
+    indexes.forEach(index => {
+      const band = sliceBands[index];
+      const count = (slice.hours || [])[index] || 0;
+      dayTotal += count;
+      let at = bandAt.get(band.label);
+      if (at == null) {
+        at = bands.length;
+        bandAt.set(band.label, at);
+        bands.push(band);
+        hours.push(0);
+      }
+      hours[at] += count;
+    });
+    const weekday = jrWeekdayIndex(day.date);
+    if (weekday >= 0) weekdays[weekday] += dayTotal;
+    (slice.subsidiaries || []).forEach(rec => {
+      const night = indexes.reduce((sum, index) => sum + ((rec.bands || [])[index] || 0), 0);
+      if (!night) return;
+      JR_SLIDE.forEach(item => {
+        if (jrSubMatch(rec.name, item.sub)) totals.set(item.code, totals.get(item.code) + night);
+      });
+    });
   });
-  const subsidiary = jrTied(subs.map(row => ({ label: row.label, value: row.tickets })));
+  return {
+    metrics: { weekdays, hours, bands },
+    subs: JR_SLIDE.map(item => ({ label: item.code, value: totals.get(item.code) || 0 }))
+  };
+}
+
+function jrNightSummary() {
+  if (jrState.period === 'saved') return jrNightSaved();
+  const rows = jrNightRows(jrState.issues);
+  const metrics = typeof jiraSearch === 'undefined'
+    ? { weekdays: [], hours: [], bands: [] }
+    : jiraSearch.metricsForRows(rows, jrCurrentUser(), 'all', { timeFrom: '18:00', timeTo: '22:00' });
+  return {
+    metrics,
+    subs: JR_SLIDE.map(item => {
+      const stats = jrBlockStats(rows, item.sub);
+      return { label: item.code, value: stats.todo + stats.clarification };
+    })
+  };
+}
+
+function jrThreeLines(metrics, subs, range) {
+  const subsidiary = jrTied(subs);
   const band = jrTied((metrics.bands || []).map((item, index) => ({
     label: item.label,
     value: (metrics.hours || [])[index] || 0
@@ -546,12 +618,27 @@ function jrLeadSentences() {
     label,
     value: (metrics.weekdays || [])[index] || 0
   })));
-  const priority = jrTied(subs.map(row => ({ label: row.label, value: row.priority })));
-  const range = jrRangeLabel(metrics.bands);
-  return `<div class="mt-3">
-    <p class="mb-1">The subsidiary with the most tickets in the period ${jrEsc(range)} was ${jrEsc(subsidiary.names)} with ${subsidiary.value} ${jrCountWord(subsidiary.value, 'ticket', 'tickets')}.</p>
+  return `<p class="mb-1">The subsidiary with the most tickets in the period ${jrEsc(range)} was ${jrEsc(subsidiary.names)} with ${subsidiary.value} ${jrCountWord(subsidiary.value, 'ticket', 'tickets')}.</p>
     <p class="mb-1">The period with the most tickets is ${jrEsc(band.names)} with ${band.value} ${jrCountWord(band.value, 'ticket', 'tickets')}.</p>
-    <p class="mb-1">The weekday with the most tickets was ${jrEsc(weekday.names)}.</p>
+    <p class="mb-1">The weekday with the most tickets was ${jrEsc(weekday.names)}.</p>`;
+}
+
+function jrLeadSentences() {
+  const metrics = jrAllMetrics();
+  const subs = JR_SLIDE.map(item => {
+    const stats = jrStatsFor(item.sub);
+    return { label: item.code, value: stats.todo + stats.clarification };
+  });
+  const night = jrNightSummary();
+  const priority = jrTied(JR_SLIDE.map(item => ({
+    label: item.code,
+    value: jrPriorityCount(item.sub, jrPeriodDates())
+  })));
+  return `<div class="mt-3">
+    ${jrThreeLines(metrics, subs, jrRangeLabel(metrics.bands))}
+    <p class="mb-1">&nbsp;</p>
+    <p class="mb-1"><strong>Night report</strong></p>
+    ${jrThreeLines(night.metrics, night.subs, '18:00–22:00')}
     <p class="mb-0">The subsidiary with the most priority requests in the night period (tickets from 18:00 onward) was ${jrEsc(priority.names)} with ${priority.value} ${jrCountWord(priority.value, 'request', 'requests')}.</p>
   </div>`;
 }
