@@ -392,6 +392,7 @@
                   <input id="jrTo" class="form-control" type="time" value="19:00" aria-label="Fim da faixa" required>
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-2" id="jrSlots"></div>
+                <label class="rp-check mt-2"><input type="checkbox" id="jrAllDay"> O dia todo</label>
               </div>
               <div class="col-lg-4">
                 <span class="form-label d-block">Dias</span>
@@ -404,7 +405,7 @@
                 <div class="jr-extra" id="jrExtraDays"></div>
               </div>
             </div>
-            <p class="muted mt-3 mb-3">A faixa segue o relógio de Brasília. A tabela mostra só o que essa pessoa alterou nesses dias e nesse horário.</p>
+            <p class="muted mt-3 mb-3">A faixa segue o relógio de Brasília. O dia todo cobre das 00:00 até o dia seguinte. A tabela mostra só o que essa pessoa alterou nesses dias e nesse horário.</p>
             <button type="submit" class="btn btn-samsung" id="jrSearch"><i class="bi bi-search"></i> Consultar</button>
           </form>
 
@@ -543,6 +544,6 @@
   <script src="prioridades.js?v=10"></script>
   <script src="reports.js?v=15"></script>
   <script src="jira-search.js?v=21"></script>
-  <script src="jira-ui.js?v=39"></script>
+  <script src="jira-ui.js?v=40"></script>
 </body>
 </html>

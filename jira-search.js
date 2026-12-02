@@ -48,17 +48,26 @@ function jiraStamp(day, time) {
 function assertSearchInput(input) {
   if (!input || typeof input !== 'object') fail(400, 'Filtros inválidos.');
   const user = String(input.user || '').trim();
+  const allDay = input.allDay === true;
   const timeFrom = String(input.timeFrom || '').trim().slice(0, 5);
   const timeTo = String(input.timeTo || '').trim().slice(0, 5);
   const days = Array.isArray(input.days) ? input.days.map(day => String(day || '').trim()) : [];
   if (!user || !searchUsers(user).length) fail(400, 'Informe o nome do usuário.');
   if (user.length > 500 || /[\u0000-\u001f]/.test(user)) fail(400, 'Nome de usuário inválido.');
-  if (!isTime(timeFrom) || !isTime(timeTo)) fail(400, 'Informe a faixa de horário.');
-  if (toMinutes(timeFrom) >= toMinutes(timeTo)) fail(400, 'O horário final precisa ser depois do inicial.');
+  if (!allDay) {
+    if (!isTime(timeFrom) || !isTime(timeTo)) fail(400, 'Informe a faixa de horário.');
+    if (toMinutes(timeFrom) >= toMinutes(timeTo)) fail(400, 'O horário final precisa ser depois do inicial.');
+  }
   const uniqueDays = [...new Set(days)].sort();
   if (!uniqueDays.length) fail(400, 'Escolha ao menos um dia.');
   if (uniqueDays.length > 31 || uniqueDays.some(day => !isIsoDate(day))) fail(400, 'Dia inválido.');
-  return { user, timeFrom, timeTo, days: uniqueDays };
+  return {
+    user,
+    timeFrom: allDay ? '00:00' : timeFrom,
+    timeTo: allDay ? '24:00' : timeTo,
+    days: uniqueDays,
+    allDay
+  };
 }
 
 function searchUsers(user) {
@@ -511,9 +520,10 @@ function clockLabel(minutes) {
 }
 
 function hourBands(timeFrom, timeTo) {
-  if (!isTime(timeFrom || '') || !isTime(timeTo || '')) return [];
+  const endIsDay = timeTo === '24:00';
+  if (!isTime(timeFrom || '') || (!isTime(timeTo || '') && !endIsDay)) return [];
   const start = toMinutes(timeFrom);
-  const end = toMinutes(timeTo);
+  const end = endIsDay ? 24 * 60 : toMinutes(timeTo);
   if (end <= start) return [];
   const bands = [];
   let cursor = start;

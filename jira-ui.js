@@ -131,6 +131,23 @@ function jrRenderSlots() {
     const cls = on ? 'btn-samsung' : 'btn-outline-secondary';
     return `<button type="button" class="btn btn-sm ${cls}" data-jr-from="${slot.from}" data-jr-to="${slot.to}">${slot.label}</button>`;
   }).join('');
+  jrApplyAllDay();
+}
+
+function jrAllDayOn() {
+  const box = document.getElementById('jrAllDay');
+  return !!(box && box.checked);
+}
+
+function jrApplyAllDay() {
+  const allDay = jrAllDayOn();
+  ['jrFrom', 'jrTo'].forEach(id => {
+    const input = document.getElementById(id);
+    if (input) input.disabled = allDay;
+  });
+  document.querySelectorAll('#jrSlots button').forEach(button => {
+    button.disabled = allDay;
+  });
 }
 
 function jrRenderDays() {
@@ -824,11 +841,12 @@ function jrApplyQueryMode() {
 
 function jrReadFilters() {
   const user = document.getElementById('jrUser').value.trim();
+  const allDay = jrAllDayOn();
   const timeFrom = document.getElementById('jrFrom').value.slice(0, 5);
   const timeTo = document.getElementById('jrTo').value.slice(0, 5);
   const days = [...jrState.days];
   if (!user) return { error: 'Informe o nome do usuário.' };
-  if (!timeFrom || !timeTo || timeFrom >= timeTo) {
+  if (!allDay && (!timeFrom || !timeTo || timeFrom >= timeTo)) {
     return {
       error: timeFrom && timeTo && timeFrom >= timeTo
         ? 'O horário final precisa ser depois do inicial.'
@@ -836,7 +854,13 @@ function jrReadFilters() {
     };
   }
   if (!days.length) return { error: 'Escolha ao menos um dia.' };
-  return { user, timeFrom, timeTo, days };
+  return {
+    user,
+    allDay,
+    timeFrom: allDay ? '00:00' : timeFrom,
+    timeTo: allDay ? '24:00' : timeTo,
+    days
+  };
 }
 
 function jrRenderResults() {
@@ -907,6 +931,7 @@ async function jrConsultClarification(filters) {
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         user: filters.user,
+        allDay: filters.allDay,
         timeFrom: filters.timeFrom,
         timeTo: filters.timeTo,
         days: filters.days
@@ -969,7 +994,7 @@ async function jrConsult(event) {
     const response = await fetch('/api/jira/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ user, timeFrom, timeTo, days }),
+      body: JSON.stringify({ user, allDay: filters.allDay, timeFrom, timeTo, days }),
       signal: AbortSignal.timeout(JR_SEARCH_TIMEOUT_MS)
     });
     let data = null;
@@ -1452,6 +1477,8 @@ if (typeof document !== 'undefined') {
     });
     document.getElementById('jrFrom').addEventListener('input', jrRenderSlots);
     document.getElementById('jrTo').addEventListener('input', jrRenderSlots);
+    const allDay = document.getElementById('jrAllDay');
+    if (allDay) allDay.addEventListener('change', jrApplyAllDay);
     document.getElementById('jrUser').addEventListener('input', () => {
       jrSaveUser(document.getElementById('jrUser').value);
       jrRenderResults();

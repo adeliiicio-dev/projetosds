@@ -78,6 +78,24 @@ async function testJql() {
   assert.deepEqual(jira.CLARIFICATION_FIELDS, ['summary', 'status']);
   assert.throws(() => jira.assertSearchInput({ user: ' , ', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }), /usuário/);
   assert.throws(() => jira.assertSearchInput({ user: 'Ada', timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-10'] }), /depois do inicial/);
+  const whole = jira.assertSearchInput({ allDay: true, user: 'Ada', timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-30'] });
+  assert.equal(whole.timeFrom, '00:00');
+  assert.equal(whole.timeTo, '24:00');
+  const wholeJql = jira.buildSearchJql({ allDay: true, user: 'Ada', timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-30', '2026-12-31'] });
+  assert.ok(wholeJql.includes('status changed BY "Ada" DURING ("2026/11/30 00:00", "2026/11/30 23:59")'));
+  assert.ok(wholeJql.includes('status changed BY "Ada" DURING ("2026/12/31 00:00", "2026/12/31 23:59")'));
+  assert.equal(wholeJql.includes('19:00'), false);
+  assert.equal(wholeJql.includes('2026/12/01'), false);
+  const wholeClarification = jira.buildClarificationJql({ allDay: true, user: 'Ada', days: ['2026-11-30'] });
+  assert.ok(wholeClarification.includes('status WAS "Clarification" DURING ("2026/11/30 00:00", "2026/11/30 23:59")'));
+  assert.equal(wholeClarification.includes('2026/12/01'), false);
+  const dayBands = jira.hourBands('00:00', '24:00');
+  assert.equal(dayBands.length, 24);
+  assert.equal(dayBands[0].label, '0h–1h');
+  assert.equal(dayBands[23].from, 23 * 60);
+  assert.equal(dayBands[23].to, 24 * 60);
+  assert.equal(jira.instantInWindows('2026-11-30T23:59:00.000-0300', [{ date: '2026-11-30', start: 0, end: 24 * 60 }]), true);
+  assert.equal(jira.instantInWindows('2026-12-01T00:00:00.000-0300', [{ date: '2026-11-30', start: 0, end: 24 * 60 }]), false);
   assert.throws(() => jira.assertSearchInput({ user: 'Ada\nSilva', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }), /inválido/);
 }
 
@@ -816,6 +834,8 @@ async function testHttp() {
     const jiraTab = page.body.slice(page.body.indexOf('id="jrTabJira"'), page.body.indexOf('id="jrTabNotes"'));
     const notesTab = page.body.slice(page.body.indexOf('id="jrTabNotes"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabNotes"')));
     assert.match(jiraTab, /id="jrForm"/);
+    assert.match(jiraTab, /id="jrAllDay"/);
+    assert.match(jiraTab, /O dia todo/);
     assert.match(jiraTab, /id="jrMetrics"/);
     assert.equal(jiraTab.includes('id="rpDays"'), false);
     assert.equal(jiraTab.includes('id="jrNoteForm"'), false);
