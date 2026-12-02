@@ -1888,6 +1888,20 @@ function testBrowseRows() {
   ], { label: 'fila' });
   assert.equal(plain.length, 1);
   assert.equal(plain[0].path, undefined);
+  const table = [
+    { key: 'LC-1', summary: 'Portal', sub: 'Chile', status: 'To Do', path: ['New', 'Request', 'To do'] },
+    { key: 'LC-2', summary: 'Fila', sub: 'Peru', status: 'Request', path: ['New', 'Clarification'] }
+  ];
+  assert.deepEqual(jira.browseColumnValues(table, 'path'), ['New', 'Request', 'To do', 'Clarification']);
+  assert.equal(jira.browseColumnValues(table, 'path').includes('New, Request, To do'), false);
+  assert.deepEqual(jira.browseFilterRows(table, { path: 'Request' }).map(row => row.key), ['LC-1']);
+  assert.deepEqual(jira.browseFilterRows(
+    [{ key: 'LC-3', path: 'New, Request, To do' }],
+    { path: 'Request' }
+  ).map(row => row.key), ['LC-3']);
+  assert.equal(jira.browseFilterRows(table, { path: 'New, Request, To do' }).length, 0);
+  assert.deepEqual(jira.browseFilterRows(table, { key: 'LC-2', status: 'Request' }).map(row => row.key), ['LC-2']);
+  assert.equal(jira.browseFilterRows(table, { summary: 'Portal', sub: 'Chile' }).length, 1);
 }
 
 async function testBrowseSearch() {

@@ -1022,7 +1022,12 @@ async function jrConsult(event) {
   }
 }
 
-const jlState = { loading: false, error: '', report: null };
+const jlState = {
+  loading: false,
+  error: '',
+  report: null,
+  filters: { key: '', summary: '', sub: '', status: '', path: '' }
+};
 
 function jlRender() {
   const host = document.getElementById('jlReport');
@@ -1049,9 +1054,37 @@ function jlRender() {
     return;
   }
   const issues = Array.isArray(report.issues) ? report.issues : [];
+  const columns = advanced
+    ? ['key', 'summary', 'sub', 'status', 'path']
+    : ['key', 'summary', 'sub', 'status'];
+  if (!advanced) jlState.filters.path = '';
+  const filters = {};
+  columns.forEach(column => {
+    const current = jlState.filters[column] || '';
+    const values = typeof jiraSearch !== 'undefined' && jiraSearch.browseColumnValues
+      ? jiraSearch.browseColumnValues(issues, column)
+      : [];
+    filters[column] = current && values.includes(current) ? current : '';
+    jlState.filters[column] = filters[column];
+  });
+  const visible = typeof jiraSearch !== 'undefined' && jiraSearch.browseFilterRows
+    ? jiraSearch.browseFilterRows(issues, filters)
+    : issues;
   const note = report.truncated ? '<p class="muted mb-3">A busca atingiu o limite e pode haver mais tickets.</p>' : '';
+  const filterCell = column => {
+    const values = typeof jiraSearch !== 'undefined' && jiraSearch.browseColumnValues
+      ? jiraSearch.browseColumnValues(issues, column)
+      : [];
+    const current = filters[column] || '';
+    const options = ['<option value="">Todos</option>'].concat(values.map(value => {
+      const selected = value === current ? ' selected' : '';
+      return `<option value="${jrEsc(value)}"${selected}>${jrEsc(value)}</option>`;
+    }));
+    return `<select class="form-select form-select-sm" data-jl-filter="${column}">${options.join('')}</select>`;
+  };
   const pathHead = advanced ? '<th>Status percorridos</th>' : '';
-  const rows = issues.map(row => {
+  const pathFilter = advanced ? `<th>${filterCell('path')}</th>` : '';
+  const rows = visible.map(row => {
     const path = advanced
       ? `<td>${jrEsc(Array.isArray(row.path) && row.path.length ? row.path.join(', ') : '—')}</td>`
       : '';
@@ -1065,13 +1098,22 @@ function jlRender() {
   }).join('');
   const body = rows || '<tr><td colspan="5" class="muted">Nenhum ticket para este filtro.</td></tr>';
   host.innerHTML = `${note}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
-      <thead><tr>
-        <th>Ticket</th>
-        <th>Descrição</th>
-        <th>Sub</th>
-        <th>Status</th>
-        ${pathHead}
-      </tr></thead>
+      <thead>
+        <tr>
+          <th>Ticket</th>
+          <th>Descrição</th>
+          <th>Sub</th>
+          <th>Status</th>
+          ${pathHead}
+        </tr>
+        <tr>
+          <th>${filterCell('key')}</th>
+          <th>${filterCell('summary')}</th>
+          <th>${filterCell('sub')}</th>
+          <th>${filterCell('status')}</th>
+          ${pathFilter}
+        </tr>
+      </thead>
       <tbody>${body}</tbody>
     </table></div>`;
 }
@@ -1092,6 +1134,7 @@ async function jlConsult(event) {
   }
   jlState.loading = true;
   jlState.error = '';
+  jlState.filters = { key: '', summary: '', sub: '', status: '', path: '' };
   jlRender();
   try {
     const response = await fetch('/api/jira/browse', {
@@ -1127,6 +1170,13 @@ function jlInit() {
   const form = document.getElementById('jlForm');
   if (!form) return;
   form.addEventListener('submit', jlConsult);
+  const report = document.getElementById('jlReport');
+  if (report) report.addEventListener('change', event => {
+    const select = event.target.closest('[data-jl-filter]');
+    if (!select) return;
+    jlState.filters[select.dataset.jlFilter] = select.value;
+    jlRender();
+  });
   const advanced = document.getElementById('jlAdvanced');
   if (!advanced) return;
   advanced.addEventListener('change', () => {

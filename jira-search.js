@@ -1251,6 +1251,41 @@ function browseRows(issues, filters, options = {}) {
   }).filter(Boolean);
 }
 
+function browseCellValues(row, column) {
+  if (column === 'path') {
+    const path = row && Array.isArray(row.path) ? row.path : String(row && row.path || '').split(',');
+    return path.map(part => String(part || '').trim()).filter(Boolean);
+  }
+  const value = row && column === 'key' ? row.key
+    : row && column === 'summary' ? row.summary
+      : row && column === 'sub' ? row.sub
+        : row && column === 'status' ? row.status
+          : '';
+  const text = String(value || '').trim();
+  return text ? [text] : [];
+}
+
+function browseColumnValues(issues, column) {
+  const seen = [];
+  (Array.isArray(issues) ? issues : []).forEach(row => {
+    browseCellValues(row, column).forEach(value => {
+      if (!seen.includes(value)) seen.push(value);
+    });
+  });
+  return seen;
+}
+
+function browseFilterRows(issues, filters) {
+  const selected = filters && typeof filters === 'object' ? filters : {};
+  return (Array.isArray(issues) ? issues : []).filter(row => (
+    Object.keys(selected).every(column => {
+      const wanted = String(selected[column] || '').trim();
+      if (!wanted) return true;
+      return browseCellValues(row, column).includes(wanted);
+    })
+  ));
+}
+
 const jiraSearchApi = {
   JIRA_PAGE_SIZE,
   JIRA_MAX_ISSUES,
@@ -1282,6 +1317,8 @@ const jiraSearchApi = {
   assertBrowseInput,
   buildBrowseJql,
   browseRows,
+  browseColumnValues,
+  browseFilterRows,
   statusMoveKind,
   zonedParts,
   instantInWindows,
