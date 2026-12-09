@@ -2016,11 +2016,14 @@ async function testBrowseSearch() {
 }
 
 function testOvertimeSheet() {
-  const typed = jira.parseOvertimeSheet([
+  const parsed = jira.parseOvertimeSheet([
     'Day requested\tSub\tCampaing\tStart Time BRT\tend time BRT\ttickets trabalhados',
     '02/12/2026\tChile\tBlack\t18:00\t22:00\tLC-1, lc-2',
     '03/12/2026\tPeru\tNatal\t19:00\t21:00\tLC-3 e texto'
   ].join('\n'));
+  const typed = jira.overtimeTickets(parsed.rows);
+  assert.equal(parsed.rows.length, 2);
+  assert.deepEqual(parsed.rows[0].keys, ['LC-1', 'LC-2']);
   assert.equal(typed.length, 3);
   assert.equal(typed[0].campaign, 'Black');
   assert.equal(typed[0].sub, 'Chile');
@@ -2029,15 +2032,37 @@ function testOvertimeSheet() {
   assert.equal(typed[1].start, '18:00');
   assert.equal(typed[1].end, '22:00');
   assert.equal(typed[2].key, 'LC-3');
-  const named = jira.parseOvertimeSheet('Sub\tCampaign\ttickets trabalhados\tDay requested\nMexico\tVerao\tLC-9\t04/12/2026');
+  const named = jira.overtimeTickets(jira.parseOvertimeSheet('Sub\tCampaign\ttickets trabalhados\tDay requested\nMexico\tVerao\tLC-9\t04/12/2026').rows);
   assert.equal(named[0].sub, 'Mexico');
   assert.equal(named[0].campaign, 'Verao');
   assert.equal(named[0].day, '04/12/2026');
-  const positional = jira.parseOvertimeSheet('05/12/2026  Colombia  Fim de ano  18:00  20:00  LC-8');
+  const positional = jira.overtimeTickets(jira.parseOvertimeSheet('05/12/2026  Colombia  Fim de ano  18:00  20:00  LC-8').rows);
   assert.equal(positional[0].key, 'LC-8');
   assert.equal(positional[0].sub, 'Colombia');
   assert.equal(positional[0].campaign, 'Fim de ano');
   assert.throws(() => jira.parseOvertimeSheet('Day requested\tSub\n01/01\tChile'), /Nenhum ticket/);
+  const urls = [
+    'https://jira.sec.samsung.net/browse/LC-54158',
+    'https://jira.sec.samsung.net/browse/MXME-7089',
+    'CBME-5208'
+  ].join('\n');
+  const sheet = [
+    'Day requested\tSub\tCampaing\tStart Time (BRT)\tEnd Time (BRT)\tTickets trabalhados',
+    `02/12/2026\tChile\tBlack Friday\t18:00\t22:00\t"${urls}"`,
+    '\tPeru\tNatal\t19:00\t21:00\thttps://jira.sec.samsung.net/browse/LC-3'
+  ].join('\n');
+  const preview = jira.parseOvertimeSheet(sheet);
+  assert.equal(preview.rows.length, 2);
+  assert.equal(preview.rows[0].day, '02/12/2026');
+  assert.equal(preview.rows[0].sub, 'Chile');
+  assert.equal(preview.rows[0].campaign, 'Black Friday');
+  assert.equal(preview.rows[0].start, '18:00');
+  assert.equal(preview.rows[0].end, '22:00');
+  assert.deepEqual(preview.rows[0].keys, ['LC-54158', 'MXME-7089', 'CBME-5208']);
+  assert.equal(preview.rows[1].day, '02/12/2026');
+  assert.equal(preview.rows[1].sub, 'Peru');
+  assert.equal(preview.rows[1].campaign, 'Natal');
+  assert.deepEqual(preview.rows[1].keys, ['LC-3']);
 
   const issue = {
     fields: { created: '2026-12-02T09:15:00.000-0300' },
@@ -2092,12 +2117,13 @@ async function testOvertimeSearch() {
     const href = String(url);
     calls.push({ url: href, method: options.method, body: options.body || '' });
     if (options.method === 'POST') throw new Error('busca JQL inesperada');
+    const key = decodeURIComponent(href.split('/issue/')[1].split('?')[0]);
     if (href.includes('expand=names')) {
       return {
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          key: 'LC-1',
+          key,
           fields: { summary: `Portal ${token}`, created: '2026-12-02T09:15:00.000-0300', status: { name: 'Done' } }
         })
       };
@@ -2107,13 +2133,13 @@ async function testOvertimeSearch() {
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          key: 'LC-1',
+          key,
           fields: { created: '2026-12-02T09:15:00.000-0300' },
           changelog: {
-            histories: [{
+            histories: key === 'LC-1' ? [{
               created: '2026-12-02T11:00:00.000-0300',
               items: [{ field: 'status', fromString: 'New', toString: 'IN PROGRESS' }]
-            }]
+            }] : []
           }
         })
       };
@@ -2147,6 +2173,31 @@ async function testOvertimeSearch() {
     assert.equal(calls.filter(call => call.method === 'POST').length, 0);
     assert.equal(calls.filter(call => call.url.includes('expand=changelog')).length, 1);
     assert.equal(calls.filter(call => call.url.includes('fields=*all')).length, 1);
+    const urls = [
+      'https://jira.sec.samsung.net/browse/LC-54158',
+      'https://jira.sec.samsung.net/browse/MXME-7089',
+      'CBME-5208'
+    ].join('\n');
+    const multiline = jira.parseOvertimeSheet([
+      'Day requested\tSub\tCampaing\tStart Time (BRT)\tEnd Time (BRT)\tTickets trabalhados',
+      `02/12/2026\tChile\tBlack\t18:00\t22:00\t"${urls}"`,
+      '\tMexico\tVerao\t19:00\t21:00\tLC-9'
+    ].join('\n'));
+    const before = calls.length;
+    const fromRows = await requestOnce(port, 'POST', '/api/jira/overtime', JSON.stringify({ rows: multiline.rows }));
+    assert.equal(fromRows.status, 200);
+    const added = calls.slice(before);
+    assert.equal(added.filter(call => call.method === 'POST').length, 0);
+    assert.equal(added.filter(call => call.body && call.body.includes('DURING')).length, 0);
+    const looked = added.map(call => decodeURIComponent(String(call.url).split('/issue/')[1].split('?')[0]));
+    assert.deepEqual([...new Set(looked)], ['LC-54158', 'MXME-7089', 'CBME-5208', 'LC-9']);
+    const grouped = JSON.parse(fromRows.body);
+    assert.equal(grouped.groups[0].sub, 'Chile');
+    assert.deepEqual(grouped.groups[0].tickets.map(ticket => ticket.key), ['LC-54158', 'MXME-7089', 'CBME-5208']);
+    assert.equal(grouped.groups[0].tickets[0].day, '02/12/2026');
+    assert.equal(grouped.groups[1].sub, 'Mexico');
+    assert.equal(grouped.groups[1].tickets[0].day, '02/12/2026');
+    assert.equal(grouped.groups[1].tickets[0].key, 'LC-9');
   } finally {
     await new Promise(resolve => app.close(resolve));
     ['JIRA_URL', 'BEARER_TOKEN'].forEach(key => {

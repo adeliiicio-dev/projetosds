@@ -559,9 +559,14 @@
           <p class="subtitle">Cole a planilha de horas extras. A consulta de cada ticket é somente leitura.</p>
           <form id="hxForm" class="section-card">
             <label class="form-label" for="hxPaste">Planilha</label>
-            <textarea id="hxPaste" class="form-control" rows="8" placeholder="Day requested	Sub	Campaign	Start Time BRT	end time BRT	tickets trabalhados"></textarea>
-            <button type="submit" class="btn btn-samsung mt-3" id="hxGenerate"><i class="bi bi-clipboard-data"></i> Gerar relatório</button>
+            <textarea id="hxPaste" class="form-control" rows="8" placeholder="Day requested	Sub	Campaing	Start Time (BRT)	End Time (BRT)	Tickets trabalhados"></textarea>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <button type="submit" class="btn btn-samsung" id="hxRead"><i class="bi bi-table"></i> Ler planilha</button>
+              <button type="button" class="btn btn-samsung" id="hxGenerate" disabled><i class="bi bi-clipboard-data"></i> Gerar relatório</button>
+            </div>
+            <p class="muted mt-3 mb-0">A leitura só mostra como a planilha foi entendida. O Jira é consultado depois, a partir dessa prévia.</p>
           </form>
+          <div id="hxPreview"></div>
           <div id="hxReport"></div>
           </div>
         </div>
@@ -580,7 +585,7 @@
   <script src="knox.js?v=3"></script>
   <script src="prioridades.js?v=10"></script>
   <script src="reports.js?v=15"></script>
-  <script src="jira-search.js?v=21"></script>
-  <script src="jira-ui.js?v=43"></script>
+  <script src="jira-search.js?v=22"></script>
+  <script src="jira-ui.js?v=44"></script>
 </body>
 </html>

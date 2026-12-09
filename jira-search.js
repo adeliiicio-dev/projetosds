@@ -1295,10 +1295,6 @@ function overtimeWhen(iso) {
   return `${day}/${month}/${year}, ${hour}:${minute}`;
 }
 
-function overtimeLines(text) {
-  return String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(line => line.trim());
-}
-
 function overtimeCells(line) {
   if (line.includes('\t')) return line.split('\t').map(cell => cell.trim());
   if (line.includes('|')) {
@@ -1308,6 +1304,57 @@ function overtimeCells(line) {
     });
   }
   return line.split(/\s{2,}/).map(cell => cell.trim());
+}
+
+function parseOvertimeTsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === '\t') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell.trim());
+      cell = '';
+      if (row.some(value => value)) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  if (cell.length || row.length) {
+    row.push(cell.trim());
+    if (row.some(value => value)) rows.push(row);
+  }
+  return rows;
+}
+
+function parseOvertimeTable(text) {
+  const raw = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!raw.trim()) return [];
+  if (raw.includes('\t')) return parseOvertimeTsv(raw);
+  return raw.split('\n').filter(line => line.trim()).map(line => overtimeCells(line));
+}
+
+function overtimeTicketOnly(cells) {
+  const filled = cells.map(value => String(value || '').trim()).filter(Boolean);
+  if (filled.length !== 1) return false;
+  if (!overtimeKeys(filled[0]).length) return false;
+  const rest = filled[0]
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[A-Z][A-Z0-9]+-\d+/gi, ' ')
+    .replace(/[^a-z0-9]+/gi, '');
+  return rest === '';
 }
 
 function overtimeHeaderName(cell) {
@@ -1334,29 +1381,79 @@ function overtimeKeys(cell) {
 function parseOvertimeSheet(text) {
   const raw = String(text || '');
   if (raw.length > 100000) fail(400, 'A planilha está grande demais.');
-  const lines = overtimeLines(raw);
-  if (!lines.length) fail(400, 'Cole a planilha.');
-  const table = lines.map(overtimeCells);
+  const table = parseOvertimeTable(raw);
+  if (!table.length) fail(400, 'Cole a planilha.');
   const header = table[0].map(overtimeHeaderName);
   const hasHeader = header.includes('tickets') || header.filter(Boolean).length >= 3;
   const index = { day: 0, sub: 1, campaign: 2, start: 3, end: 4, tickets: 5 };
   if (hasHeader) header.forEach((name, at) => { if (name) index[name] = at; });
-  const items = [];
+  const rows = [];
+  let lastDay = '';
   table.slice(hasHeader ? 1 : 0).forEach(cells => {
+    if (overtimeTicketOnly(cells) && rows.length) {
+      overtimeKeys(cells.filter(Boolean).join('\n')).forEach(key => {
+        if (!rows[rows.length - 1].keys.includes(key)) rows[rows.length - 1].keys.push(key);
+      });
+      return;
+    }
     const pick = name => String(cells[index[name]] || '').trim();
-    overtimeKeys(pick('tickets')).forEach(key => {
+    let day = pick('day');
+    if (!day) day = lastDay;
+    if (day) lastDay = day;
+    const row = {
+      day,
+      sub: pick('sub'),
+      campaign: pick('campaign'),
+      start: pick('start'),
+      end: pick('end'),
+      keys: overtimeKeys(pick('tickets'))
+    };
+    if (!row.day && !row.sub && !row.campaign && !row.start && !row.end && !row.keys.length) return;
+    rows.push(row);
+  });
+  if (!overtimeTickets(rows).length) fail(400, 'Nenhum ticket na planilha.');
+  return { rows };
+}
+
+function overtimeTickets(rows) {
+  const items = [];
+  (Array.isArray(rows) ? rows : []).forEach(row => {
+    (row && row.keys || []).forEach(key => {
       items.push({
         key,
-        day: pick('day'),
-        sub: pick('sub') || 'Sem sub',
-        campaign: pick('campaign'),
-        start: pick('start'),
-        end: pick('end')
+        day: row.day || '',
+        sub: row.sub || 'Sem sub',
+        campaign: row.campaign || '',
+        start: row.start || '',
+        end: row.end || ''
       });
     });
   });
-  if (!items.length) fail(400, 'Nenhum ticket na planilha.');
   return items;
+}
+
+function acceptOvertimeRows(rows) {
+  if (!Array.isArray(rows)) fail(400, 'Cole a planilha.');
+  let lastDay = '';
+  const clean = [];
+  rows.forEach(row => {
+    if (!row || typeof row !== 'object') return;
+    const keys = overtimeKeys(Array.isArray(row.keys) ? row.keys.join('\n') : String(row.keys || ''));
+    let day = String(row.day || '').trim();
+    if (!day) day = lastDay;
+    if (day) lastDay = day;
+    if (!keys.length) return;
+    clean.push({
+      day,
+      sub: String(row.sub || '').trim(),
+      campaign: String(row.campaign || '').trim(),
+      start: String(row.start || '').trim(),
+      end: String(row.end || '').trim(),
+      keys
+    });
+  });
+  if (!overtimeTickets(clean).length) fail(400, 'Nenhum ticket na planilha.');
+  return clean;
 }
 
 function overtimeStatusAt(issue, expected) {
@@ -1446,6 +1543,8 @@ const jiraSearchApi = {
   browseColumnValues,
   browseFilterRows,
   parseOvertimeSheet,
+  overtimeTickets,
+  acceptOvertimeRows,
   overtimeFacts,
   overtimeReport,
   statusMoveKind,

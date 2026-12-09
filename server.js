@@ -716,7 +716,10 @@ function changelogHistories(page) {
 }
 
 async function runOvertime(input, fetchImpl = global.fetch) {
-  const items = jira.parseOvertimeSheet(input && input.text);
+  const rows = Array.isArray(input && input.rows)
+    ? jira.acceptOvertimeRows(input.rows)
+    : jira.parseOvertimeSheet(input && input.text).rows;
+  const items = jira.overtimeTickets(rows);
   const unique = [];
   items.forEach(item => { if (!unique.includes(item.key)) unique.push(item.key); });
   if (unique.length > 100) {

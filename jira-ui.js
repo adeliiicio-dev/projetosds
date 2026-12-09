@@ -1166,20 +1166,51 @@ async function jlConsult(event) {
   }
 }
 
-const hxState = { loading: false, error: '', report: null };
+const hxState = { loading: false, error: '', rows: null, report: null };
 
 function hxMoment(moment) {
   return jrEsc(moment && moment.text ? moment.text : 'Não passou');
 }
 
+function hxPreviewHtml(rows) {
+  const body = rows.map(row => `<tr>
+    <td>${jrEsc(row.day || '—')}</td>
+    <td>${jrEsc(row.sub || '—')}</td>
+    <td>${jrEsc(row.campaign || '—')}</td>
+    <td>${jrEsc(row.start || '—')}</td>
+    <td>${jrEsc(row.end || '—')}</td>
+    <td>${(row.keys || []).map(key => jrEsc(key)).join('<br>') || '—'}</td>
+  </tr>`).join('');
+  return `<section class="section-card">
+    <h4 class="m-0 mb-3">Leitura da planilha</h4>
+    <div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
+      <thead><tr>
+        <th>Day requested</th>
+        <th>Sub</th>
+        <th>Campaign</th>
+        <th>Início BRT</th>
+        <th>Fim BRT</th>
+        <th>Tickets</th>
+      </tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>
+  </section>`;
+}
+
 function hxRender() {
+  const preview = document.getElementById('hxPreview');
   const host = document.getElementById('hxReport');
+  const read = document.getElementById('hxRead');
   const button = document.getElementById('hxGenerate');
+  if (read) read.disabled = hxState.loading;
   if (button) {
-    button.disabled = hxState.loading;
+    button.disabled = hxState.loading || !hxState.rows;
     button.innerHTML = hxState.loading
       ? '<i class="bi bi-hourglass-split"></i> Consultando…'
       : '<i class="bi bi-clipboard-data"></i> Gerar relatório';
+  }
+  if (preview) {
+    preview.innerHTML = hxState.rows ? hxPreviewHtml(hxState.rows) : '';
   }
   if (!host) return;
   if (hxState.loading) {
@@ -1192,7 +1223,9 @@ function hxRender() {
   }
   const groups = hxState.report && Array.isArray(hxState.report.groups) ? hxState.report.groups : null;
   if (!groups) {
-    host.innerHTML = '<p class="muted mb-0">Cole a planilha para ver as horas extras por sub.</p>';
+    host.innerHTML = hxState.rows
+      ? ''
+      : '<p class="muted mb-0">Leia a planilha para ver a prévia. O Jira só é consultado depois.</p>';
     return;
   }
   host.innerHTML = groups.map(group => {
@@ -1225,25 +1258,40 @@ function hxRender() {
   }).join('');
 }
 
-async function hxConsult(event) {
+function hxRead(event) {
   event.preventDefault();
   if (hxState.loading) return;
   const paste = document.getElementById('hxPaste');
   const text = paste ? paste.value : '';
+  hxState.report = null;
+  hxState.rows = null;
+  hxState.error = '';
   if (!text.trim()) {
     hxState.error = 'Cole a planilha.';
-    hxState.report = null;
     hxRender();
     return;
   }
+  try {
+    const parsed = window.jiraSearch.parseOvertimeSheet(text);
+    hxState.rows = parsed.rows;
+  } catch (err) {
+    hxState.error = err && err.message ? err.message : 'Não foi possível ler a planilha.';
+  }
+  hxRender();
+}
+
+async function hxConsult(event) {
+  event.preventDefault();
+  if (hxState.loading || !hxState.rows) return;
   hxState.loading = true;
   hxState.error = '';
+  hxState.report = null;
   hxRender();
   try {
     const response = await fetch('/api/jira/overtime', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ rows: hxState.rows }),
       signal: AbortSignal.timeout(JR_SEARCH_TIMEOUT_MS)
     });
     let data = null;
@@ -1268,7 +1316,19 @@ async function hxConsult(event) {
 
 function hxInit() {
   const form = document.getElementById('hxForm');
-  if (form) form.addEventListener('submit', hxConsult);
+  const generate = document.getElementById('hxGenerate');
+  const paste = document.getElementById('hxPaste');
+  if (form) form.addEventListener('submit', hxRead);
+  if (generate) generate.addEventListener('click', hxConsult);
+  if (paste) {
+    paste.addEventListener('input', () => {
+      if (!hxState.rows && !hxState.report) return;
+      hxState.rows = null;
+      hxState.report = null;
+      hxState.error = '';
+      hxRender();
+    });
+  }
 }
 
 function jlInit() {
