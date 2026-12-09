@@ -1286,6 +1286,132 @@ function browseFilterRows(issues, filters) {
   ));
 }
 
+function overtimeWhen(iso) {
+  const parts = zonedParts(iso);
+  if (!parts) return '';
+  const [year, month, day] = parts.date.split('-');
+  const hour = String(Math.floor(parts.minutes / 60)).padStart(2, '0');
+  const minute = String(parts.minutes % 60).padStart(2, '0');
+  return `${day}/${month}/${year}, ${hour}:${minute}`;
+}
+
+function overtimeLines(text) {
+  return String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(line => line.trim());
+}
+
+function overtimeCells(line) {
+  if (line.includes('\t')) return line.split('\t').map(cell => cell.trim());
+  if (line.includes('|')) {
+    return line.split('|').map(cell => cell.trim()).filter((cell, index, list) => {
+      if (!cell && (index === 0 || index === list.length - 1)) return false;
+      return true;
+    });
+  }
+  return line.split(/\s{2,}/).map(cell => cell.trim());
+}
+
+function overtimeHeaderName(cell) {
+  const name = foldStatus(cell);
+  if (name === 'day requested') return 'day';
+  if (name === 'sub') return 'sub';
+  if (name === 'campaing' || name === 'campaign') return 'campaign';
+  if (name === 'start time brt') return 'start';
+  if (name === 'end time brt') return 'end';
+  if (name === 'tickets trabalhados') return 'tickets';
+  return '';
+}
+
+function overtimeKeys(cell) {
+  const found = String(cell || '').match(/[A-Z][A-Z0-9]+-\d+/gi) || [];
+  const seen = [];
+  found.forEach(key => {
+    const clean = key.toUpperCase();
+    if (!seen.includes(clean)) seen.push(clean);
+  });
+  return seen;
+}
+
+function parseOvertimeSheet(text) {
+  const raw = String(text || '');
+  if (raw.length > 100000) fail(400, 'A planilha está grande demais.');
+  const lines = overtimeLines(raw);
+  if (!lines.length) fail(400, 'Cole a planilha.');
+  const table = lines.map(overtimeCells);
+  const header = table[0].map(overtimeHeaderName);
+  const hasHeader = header.includes('tickets') || header.filter(Boolean).length >= 3;
+  const index = { day: 0, sub: 1, campaign: 2, start: 3, end: 4, tickets: 5 };
+  if (hasHeader) header.forEach((name, at) => { if (name) index[name] = at; });
+  const items = [];
+  table.slice(hasHeader ? 1 : 0).forEach(cells => {
+    const pick = name => String(cells[index[name]] || '').trim();
+    overtimeKeys(pick('tickets')).forEach(key => {
+      items.push({
+        key,
+        day: pick('day'),
+        sub: pick('sub') || 'Sem sub',
+        campaign: pick('campaign'),
+        start: pick('start'),
+        end: pick('end')
+      });
+    });
+  });
+  if (!items.length) fail(400, 'Nenhum ticket na planilha.');
+  return items;
+}
+
+function overtimeStatusAt(issue, expected) {
+  const history = sortedStatusHistory(issue);
+  const wanted = foldStatus(expected);
+  const hit = history.find(move => foldStatus(move.to) === wanted && move.at);
+  if (hit) return hit.at;
+  const created = issue && issue.fields && issue.fields.created || '';
+  if (history.length && foldStatus(history[0].from) === wanted && created) return created;
+  return '';
+}
+
+function overtimeMoment(at, label, missingText) {
+  if (!at) return { label, at: '', text: missingText, missing: true };
+  return { label, at, text: overtimeWhen(at), missing: false };
+}
+
+function overtimeFacts(issue) {
+  const created = issue && issue.fields && issue.fields.created || '';
+  return {
+    created: overtimeMoment(created, 'New', 'Não houve'),
+    inProgress: overtimeMoment(overtimeStatusAt(issue, 'IN PROGRESS'), 'IN PROGRESS', 'Não passou'),
+    productionOk: overtimeMoment(overtimeStatusAt(issue, 'PRODUCTION OK'), 'PRODUCTION OK', 'Não passou')
+  };
+}
+
+function overtimeReport(items, lookups) {
+  const found = lookups && typeof lookups === 'object' ? lookups : {};
+  const groups = [];
+  const bySub = new Map();
+  (Array.isArray(items) ? items : []).forEach(item => {
+    const sub = item && item.sub ? item.sub : 'Sem sub';
+    if (!bySub.has(sub)) {
+      const group = { sub, tickets: [] };
+      bySub.set(sub, group);
+      groups.push(group);
+    }
+    const looked = found[item.key] || {};
+    const facts = looked.error ? null : overtimeFacts(looked.issue || {});
+    bySub.get(sub).tickets.push({
+      key: item.key,
+      day: item.day || '',
+      sub,
+      campaign: item.campaign || '',
+      start: item.start || '',
+      end: item.end || '',
+      error: looked.error || '',
+      created: facts ? facts.created : { label: 'New', at: '', text: 'Não houve', missing: true },
+      inProgress: facts ? facts.inProgress : { label: 'IN PROGRESS', at: '', text: 'Não passou', missing: true },
+      productionOk: facts ? facts.productionOk : { label: 'PRODUCTION OK', at: '', text: 'Não passou', missing: true }
+    });
+  });
+  return { groups };
+}
+
 const jiraSearchApi = {
   JIRA_PAGE_SIZE,
   JIRA_MAX_ISSUES,
@@ -1319,6 +1445,9 @@ const jiraSearchApi = {
   browseRows,
   browseColumnValues,
   browseFilterRows,
+  parseOvertimeSheet,
+  overtimeFacts,
+  overtimeReport,
   statusMoveKind,
   zonedParts,
   instantInWindows,

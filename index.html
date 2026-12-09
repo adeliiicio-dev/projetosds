@@ -363,6 +363,7 @@
             <button type="button" class="country-tab" data-jr-tab="subs">Jira Subs</button>
             <button type="button" class="country-tab" data-jr-tab="browse">Jira</button>
             <button type="button" class="country-tab" data-jr-tab="notes">Anotações</button>
+            <button type="button" class="country-tab" data-jr-tab="overtime">Horas extras</button>
           </div>
 
           <div id="jrTabJira">
@@ -553,6 +554,16 @@
           </form>
           <div id="jlReport"></div>
           </div>
+
+          <div id="jrTabOvertime" hidden>
+          <p class="subtitle">Cole a planilha de horas extras. A consulta de cada ticket é somente leitura.</p>
+          <form id="hxForm" class="section-card">
+            <label class="form-label" for="hxPaste">Planilha</label>
+            <textarea id="hxPaste" class="form-control" rows="8" placeholder="Day requested	Sub	Campaign	Start Time BRT	end time BRT	tickets trabalhados"></textarea>
+            <button type="submit" class="btn btn-samsung mt-3" id="hxGenerate"><i class="bi bi-clipboard-data"></i> Gerar relatório</button>
+          </form>
+          <div id="hxReport"></div>
+          </div>
         </div>
       </section>
 
@@ -570,6 +581,6 @@
   <script src="prioridades.js?v=10"></script>
   <script src="reports.js?v=15"></script>
   <script src="jira-search.js?v=21"></script>
-  <script src="jira-ui.js?v=42"></script>
+  <script src="jira-ui.js?v=43"></script>
 </body>
 </html>

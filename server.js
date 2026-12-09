@@ -706,6 +706,46 @@ async function runSubs(input, fetchImpl = global.fetch) {
   };
 }
 
+function changelogHistories(page) {
+  const changelog = page && page.changelog;
+  if (changelog && Array.isArray(changelog.histories)) return changelog.histories;
+  if (changelog && Array.isArray(changelog.values)) return changelog.values;
+  if (page && Array.isArray(page.histories)) return page.histories;
+  if (page && Array.isArray(page.values)) return page.values;
+  return [];
+}
+
+async function runOvertime(input, fetchImpl = global.fetch) {
+  const items = jira.parseOvertimeSheet(input && input.text);
+  const unique = [];
+  items.forEach(item => { if (!unique.includes(item.key)) unique.push(item.key); });
+  if (unique.length > 100) {
+    const err = new Error('A planilha tem tickets demais.');
+    err.status = 400;
+    throw err;
+  }
+  const config = jiraConfig();
+  const lookups = {};
+  for (const key of unique) {
+    try {
+      const inspected = await jiraCall(config, issueInspectUrl(config.baseUrl, key), 'GET', null, fetchImpl);
+      const page = await jiraCall(config, issueChangelogUrl(config.baseUrl, key), 'GET', null, fetchImpl);
+      const created = inspected && inspected.fields && inspected.fields.created
+        || page && page.fields && page.fields.created
+        || '';
+      lookups[key] = {
+        issue: {
+          fields: { created },
+          changelog: { histories: changelogHistories(page) }
+        }
+      };
+    } catch (err) {
+      lookups[key] = { error: publicMessage(err, config.token) };
+    }
+  }
+  return jira.stripSecrets(jira.overtimeReport(items, lookups), config.token);
+}
+
 async function runBrowse(input, fetchImpl = global.fetch) {
   const advanced = !!(input && input.advanced === true);
   jira.assertBrowseInput(input);
@@ -879,6 +919,21 @@ async function handleRequest(req, res, options) {
     sendJson(res, 200, result);
     return;
   }
+  if (url.pathname === '/api/jira/overtime') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Use POST.' });
+      return;
+    }
+    const raw = await readBody(req);
+    let body;
+    try { body = JSON.parse(raw || '{}'); } catch {
+      sendJson(res, 400, { error: 'JSON inválido.' });
+      return;
+    }
+    const result = await runOvertime(body, options.fetchImpl || global.fetch);
+    sendJson(res, 200, result);
+    return;
+  }
   if (url.pathname === '/api/jira/notes') {
     if (req.method !== 'POST') {
       sendJson(res, 405, { error: 'Use POST.' });
@@ -954,6 +1009,7 @@ module.exports = {
   runClarification,
   runSubs,
   runBrowse,
+  runOvertime,
   publicMessage,
   DAY_PAUSE_MS
 };

@@ -1166,6 +1166,111 @@ async function jlConsult(event) {
   }
 }
 
+const hxState = { loading: false, error: '', report: null };
+
+function hxMoment(moment) {
+  return jrEsc(moment && moment.text ? moment.text : 'Não passou');
+}
+
+function hxRender() {
+  const host = document.getElementById('hxReport');
+  const button = document.getElementById('hxGenerate');
+  if (button) {
+    button.disabled = hxState.loading;
+    button.innerHTML = hxState.loading
+      ? '<i class="bi bi-hourglass-split"></i> Consultando…'
+      : '<i class="bi bi-clipboard-data"></i> Gerar relatório';
+  }
+  if (!host) return;
+  if (hxState.loading) {
+    host.innerHTML = '<p class="muted mb-0">Consultando os tickets…</p>';
+    return;
+  }
+  if (hxState.error) {
+    host.innerHTML = `<div class="result-banner result-fail"><i class="bi bi-exclamation-triangle-fill"></i><div><div class="result-title">Consulta não concluída</div><div class="result-sub">${jrEsc(hxState.error)}</div></div></div>`;
+    return;
+  }
+  const groups = hxState.report && Array.isArray(hxState.report.groups) ? hxState.report.groups : null;
+  if (!groups) {
+    host.innerHTML = '<p class="muted mb-0">Cole a planilha para ver as horas extras por sub.</p>';
+    return;
+  }
+  host.innerHTML = groups.map(group => {
+    const rows = (group.tickets || []).map(ticket => `<tr>
+      <td>${jrEsc(ticket.key)}${ticket.error ? `<div class="muted">${jrEsc(ticket.error)}</div>` : ''}</td>
+      <td>${jrEsc(ticket.day || '—')}</td>
+      <td>${jrEsc(ticket.campaign || '—')}</td>
+      <td>${jrEsc(ticket.start || '—')}</td>
+      <td>${jrEsc(ticket.end || '—')}</td>
+      <td>${hxMoment(ticket.created)}</td>
+      <td>${hxMoment(ticket.inProgress)}</td>
+      <td>${hxMoment(ticket.productionOk)}</td>
+    </tr>`).join('');
+    return `<section class="section-card">
+      <h4 class="m-0 mb-3">${jrEsc(group.sub)}</h4>
+      <div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
+        <thead><tr>
+          <th>Ticket</th>
+          <th>Day requested</th>
+          <th>Campaign</th>
+          <th>Início BRT</th>
+          <th>Fim BRT</th>
+          <th>New</th>
+          <th>IN PROGRESS</th>
+          <th>PRODUCTION OK</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </section>`;
+  }).join('');
+}
+
+async function hxConsult(event) {
+  event.preventDefault();
+  if (hxState.loading) return;
+  const paste = document.getElementById('hxPaste');
+  const text = paste ? paste.value : '';
+  if (!text.trim()) {
+    hxState.error = 'Cole a planilha.';
+    hxState.report = null;
+    hxRender();
+    return;
+  }
+  hxState.loading = true;
+  hxState.error = '';
+  hxRender();
+  try {
+    const response = await fetch('/api/jira/overtime', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(JR_SEARCH_TIMEOUT_MS)
+    });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    if (!response.ok) throw new Error(data && data.error || 'Não foi possível consultar o Jira.');
+    hxState.report = { groups: Array.isArray(data && data.groups) ? data.groups : [] };
+    hxState.error = '';
+  } catch (err) {
+    hxState.report = null;
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      hxState.error = 'O Jira demorou demais para responder.';
+    } else if (!err || err.message === 'Failed to fetch' || /NetworkError|Failed to fetch/i.test(err.message || '')) {
+      hxState.error = 'Não foi possível consultar o Jira. Abra a ferramenta com node server.js.';
+    } else {
+      hxState.error = err.message || 'Não foi possível consultar o Jira.';
+    }
+  } finally {
+    hxState.loading = false;
+    hxRender();
+  }
+}
+
+function hxInit() {
+  const form = document.getElementById('hxForm');
+  if (form) form.addEventListener('submit', hxConsult);
+}
+
 function jlInit() {
   const form = document.getElementById('jlForm');
   if (!form) return;
@@ -1613,6 +1718,7 @@ if (typeof document !== 'undefined') {
     jrLoadSaved();
     jsInit();
     jlInit();
+    hxInit();
 
     document.getElementById('jrPrevWeek').addEventListener('click', () => {
       jrState.weekStart = jrAddDays(jrState.weekStart, -7);
@@ -1673,7 +1779,13 @@ if (typeof document !== 'undefined') {
       const tab = event.target.closest('[data-jr-tab]');
       if (!tab) return;
       const selected = tab.dataset.jrTab;
-      const panels = { jira: 'jrTabJira', subs: 'jrTabSubs', browse: 'jrTabBrowse', notes: 'jrTabNotes' };
+      const panels = {
+        jira: 'jrTabJira',
+        subs: 'jrTabSubs',
+        browse: 'jrTabBrowse',
+        notes: 'jrTabNotes',
+        overtime: 'jrTabOvertime'
+      };
       Object.entries(panels).forEach(([name, id]) => {
         const panel = document.getElementById(id);
         if (panel) panel.hidden = name !== selected;

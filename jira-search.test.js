@@ -835,6 +835,7 @@ async function testHttp() {
     const tabBar = page.body.slice(page.body.indexOf('id="jrReportTabs"'), page.body.indexOf('id="jrTabJira"'));
     assert.ok(tabBar.indexOf('>Jira Subs<') < tabBar.indexOf('>Jira<'));
     assert.ok(tabBar.indexOf('>Jira<') < tabBar.indexOf('>Anotações<'));
+    assert.ok(tabBar.indexOf('>Anotações<') < tabBar.indexOf('>Horas extras<'));
     const jiraTab = page.body.slice(page.body.indexOf('id="jrTabJira"'), page.body.indexOf('id="jrTabNotes"'));
     const notesTab = page.body.slice(page.body.indexOf('id="jrTabNotes"'), page.body.indexOf('</section>', page.body.indexOf('id="jrTabNotes"')));
     assert.match(jiraTab, /id="jrForm"/);
@@ -2014,6 +2015,147 @@ async function testBrowseSearch() {
   }
 }
 
+function testOvertimeSheet() {
+  const typed = jira.parseOvertimeSheet([
+    'Day requested\tSub\tCampaing\tStart Time BRT\tend time BRT\ttickets trabalhados',
+    '02/12/2026\tChile\tBlack\t18:00\t22:00\tLC-1, lc-2',
+    '03/12/2026\tPeru\tNatal\t19:00\t21:00\tLC-3 e texto'
+  ].join('\n'));
+  assert.equal(typed.length, 3);
+  assert.equal(typed[0].campaign, 'Black');
+  assert.equal(typed[0].sub, 'Chile');
+  assert.deepEqual(typed.slice(0, 2).map(row => row.key), ['LC-1', 'LC-2']);
+  assert.equal(typed[1].day, '02/12/2026');
+  assert.equal(typed[1].start, '18:00');
+  assert.equal(typed[1].end, '22:00');
+  assert.equal(typed[2].key, 'LC-3');
+  const named = jira.parseOvertimeSheet('Sub\tCampaign\ttickets trabalhados\tDay requested\nMexico\tVerao\tLC-9\t04/12/2026');
+  assert.equal(named[0].sub, 'Mexico');
+  assert.equal(named[0].campaign, 'Verao');
+  assert.equal(named[0].day, '04/12/2026');
+  const positional = jira.parseOvertimeSheet('05/12/2026  Colombia  Fim de ano  18:00  20:00  LC-8');
+  assert.equal(positional[0].key, 'LC-8');
+  assert.equal(positional[0].sub, 'Colombia');
+  assert.equal(positional[0].campaign, 'Fim de ano');
+  assert.throws(() => jira.parseOvertimeSheet('Day requested\tSub\n01/01\tChile'), /Nenhum ticket/);
+
+  const issue = {
+    fields: { created: '2026-12-02T09:15:00.000-0300' },
+    changelog: {
+      histories: [
+        { created: '2026-12-02T11:00:00.000-0300', items: [{ field: 'status', fromString: 'New', toString: 'in   progress' }] },
+        { created: '2026-12-02T16:40:00.000-0300', items: [{ field: 'status', fromString: 'In Progress', toString: 'Production  OK' }] }
+      ]
+    }
+  };
+  const facts = jira.overtimeFacts(issue);
+  assert.equal(facts.created.missing, false);
+  assert.equal(facts.created.label, 'New');
+  assert.equal(facts.created.text, '02/12/2026, 09:15');
+  assert.equal(facts.inProgress.missing, false);
+  assert.equal(facts.inProgress.text, '02/12/2026, 11:00');
+  assert.equal(facts.productionOk.text, '02/12/2026, 16:40');
+  const missing = jira.overtimeFacts({
+    fields: { created: '2026-12-02T09:15:00.000-0300' },
+    changelog: { histories: [] }
+  });
+  assert.equal(missing.inProgress.text, 'Não passou');
+  assert.equal(missing.productionOk.missing, true);
+  const started = jira.overtimeFacts({
+    fields: { created: '2026-12-02T08:00:00.000-0300' },
+    changelog: {
+      histories: [{ created: '2026-12-02T12:00:00.000-0300', items: [{ field: 'status', fromString: 'IN PROGRESS', toString: 'Done' }] }]
+    }
+  });
+  assert.equal(started.inProgress.text, '02/12/2026, 08:00');
+  const report = jira.overtimeReport(typed, {
+    'LC-1': { issue },
+    'LC-2': { error: 'falhou' },
+    'LC-3': { issue: missing && { fields: { created: '2026-12-03T10:00:00.000-0300' }, changelog: { histories: [] } } }
+  });
+  assert.deepEqual(report.groups.map(group => group.sub), ['Chile', 'Peru']);
+  assert.equal(report.groups[0].tickets.length, 2);
+  assert.equal(report.groups[0].tickets[0].campaign, 'Black');
+  assert.equal(report.groups[0].tickets[0].start, '18:00');
+  assert.equal(report.groups[0].tickets[0].inProgress.text, '02/12/2026, 11:00');
+  assert.equal(report.groups[0].tickets[1].error, 'falhou');
+  assert.equal(report.groups[0].tickets[1].inProgress.text, 'Não passou');
+}
+
+async function testOvertimeSearch() {
+  const saved = { JIRA_URL: process.env.JIRA_URL, BEARER_TOKEN: process.env.BEARER_TOKEN };
+  const token = 'local-test-token';
+  process.env.JIRA_URL = 'http://jira.example/jira';
+  process.env.BEARER_TOKEN = token;
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const href = String(url);
+    calls.push({ url: href, method: options.method, body: options.body || '' });
+    if (options.method === 'POST') throw new Error('busca JQL inesperada');
+    if (href.includes('expand=names')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          key: 'LC-1',
+          fields: { summary: `Portal ${token}`, created: '2026-12-02T09:15:00.000-0300', status: { name: 'Done' } }
+        })
+      };
+    }
+    if (href.includes('expand=changelog')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          key: 'LC-1',
+          fields: { created: '2026-12-02T09:15:00.000-0300' },
+          changelog: {
+            histories: [{
+              created: '2026-12-02T11:00:00.000-0300',
+              items: [{ field: 'status', fromString: 'New', toString: 'IN PROGRESS' }]
+            }]
+          }
+        })
+      };
+    }
+    throw new Error(`caminho inesperado ${options.method} ${url}`);
+  };
+  const { app, port } = await listen(server.createHandler({ fetchImpl, metricsPath: EMPTY_METRICS }));
+  try {
+    const missing = await requestOnce(port, 'GET', '/api/jira/overtime');
+    assert.equal(missing.status, 405);
+    const empty = await requestOnce(port, 'POST', '/api/jira/overtime', JSON.stringify({ text: '' }));
+    assert.equal(empty.status, 400);
+    assert.equal(calls.length, 0);
+    const sheet = [
+      'Day requested\tSub\tCampaign\tStart Time BRT\tend time BRT\ttickets trabalhados',
+      '02/12/2026\tChile\tBlack\t18:00\t22:00\tLC-1'
+    ].join('\n');
+    const done = await requestOnce(port, 'POST', '/api/jira/overtime', JSON.stringify({ text: sheet }));
+    assert.equal(done.status, 200);
+    assert.equal(done.body.includes(token), false);
+    assert.equal(done.body.includes('DURING'), false);
+    const data = JSON.parse(done.body);
+    assert.equal(data.groups[0].sub, 'Chile');
+    assert.equal(data.groups[0].tickets[0].key, 'LC-1');
+    assert.equal(data.groups[0].tickets[0].campaign, 'Black');
+    assert.equal(data.groups[0].tickets[0].start, '18:00');
+    assert.equal(data.groups[0].tickets[0].end, '22:00');
+    assert.equal(data.groups[0].tickets[0].created.text, '02/12/2026, 09:15');
+    assert.equal(data.groups[0].tickets[0].inProgress.text, '02/12/2026, 11:00');
+    assert.equal(data.groups[0].tickets[0].productionOk.text, 'Não passou');
+    assert.equal(calls.filter(call => call.method === 'POST').length, 0);
+    assert.equal(calls.filter(call => call.url.includes('expand=changelog')).length, 1);
+    assert.equal(calls.filter(call => call.url.includes('fields=*all')).length, 1);
+  } finally {
+    await new Promise(resolve => app.close(resolve));
+    ['JIRA_URL', 'BEARER_TOKEN'].forEach(key => {
+      if (saved[key] == null) delete process.env[key];
+      else process.env[key] = saved[key];
+    });
+  }
+}
+
 async function main() {
   await testJql();
   await testWindowsAndMoves();
@@ -2028,6 +2170,8 @@ async function main() {
   await testSubsSearch();
   testBrowseRows();
   await testBrowseSearch();
+  testOvertimeSheet();
+  await testOvertimeSearch();
   testSources();
   console.log('jira search tests ok');
 }
