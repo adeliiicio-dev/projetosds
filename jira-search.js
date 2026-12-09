@@ -1553,33 +1553,73 @@ function overtimePlace(at, window) {
   return 'inside';
 }
 
+function overtimeClockText(minutes) {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+function overtimeWindowLabel(day, start, end) {
+  const date = overtimeDay(day);
+  const startMinutes = overtimeClock(start);
+  const endMinutes = overtimeClock(end);
+  const dayText = date
+    ? `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`
+    : (String(day || '').trim() || '—');
+  const startText = startMinutes == null ? (String(start || '').trim() || '—') : overtimeClockText(startMinutes);
+  const endText = endMinutes == null ? (String(end || '').trim() || '—') : overtimeClockText(endMinutes);
+  return `${dayText} ${startText}–${endText}`;
+}
+
+function overtimeWindowId(day, start, end) {
+  const date = overtimeDay(day);
+  const startMinutes = overtimeClock(start);
+  const endMinutes = overtimeClock(end);
+  if (!date || startMinutes == null || endMinutes == null) {
+    return `raw|${String(day || '').trim()}|${String(start || '').trim()}|${String(end || '').trim()}`;
+  }
+  return `${date}|${startMinutes}|${endMinutes}`;
+}
+
 function overtimeShiftCounts(tickets) {
-  const seen = new Set();
-  const counts = {
-    opened: { inside: 0, before: 0 },
-    closed: { inside: 0, after: 0, missing: 0 }
-  };
+  const windows = [];
+  const byWindow = new Map();
   (Array.isArray(tickets) ? tickets : []).forEach(ticket => {
     const key = String(ticket && ticket.key || '').toUpperCase();
-    if (!key || seen.has(key)) return;
-    seen.add(key);
+    if (!key) return;
+    const id = overtimeWindowId(ticket.day, ticket.start, ticket.end);
+    if (!byWindow.has(id)) {
+      const block = {
+        label: overtimeWindowLabel(ticket.day, ticket.start, ticket.end),
+        seen: new Set(),
+        opened: { inside: 0, before: 0 },
+        closed: { inside: 0, after: 0, missing: 0 }
+      };
+      byWindow.set(id, block);
+      windows.push(block);
+    }
+    const block = byWindow.get(id);
+    if (block.seen.has(key)) return;
+    block.seen.add(key);
     const window = overtimeWindow(ticket.day, ticket.start, ticket.end);
     const createdAt = ticket.created && ticket.created.at;
     if (createdAt) {
       const place = overtimePlace(createdAt, window);
-      if (place === 'inside') counts.opened.inside += 1;
-      if (place === 'before') counts.opened.before += 1;
+      if (place === 'inside') block.opened.inside += 1;
+      if (place === 'before') block.opened.before += 1;
     }
     const closed = ticket.productionOk || {};
     if (closed.missing || !closed.at) {
-      counts.closed.missing += 1;
+      block.closed.missing += 1;
       return;
     }
     const place = overtimePlace(closed.at, window);
-    if (place === 'inside') counts.closed.inside += 1;
-    if (place === 'after') counts.closed.after += 1;
+    if (place === 'inside') block.closed.inside += 1;
+    if (place === 'after') block.closed.after += 1;
   });
-  return counts;
+  return windows.map(block => ({
+    label: block.label,
+    opened: block.opened,
+    closed: block.closed
+  }));
 }
 
 function overtimeReport(items, lookups) {
@@ -1609,7 +1649,7 @@ function overtimeReport(items, lookups) {
     });
   });
   groups.forEach(group => {
-    group.counts = overtimeShiftCounts(group.tickets);
+    group.windows = overtimeShiftCounts(group.tickets);
   });
   return { groups };
 }

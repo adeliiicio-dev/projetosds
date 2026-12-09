@@ -1254,7 +1254,7 @@ function hxRender() {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
-      ${hxShiftCounts(group.counts)}
+      ${hxShiftCounts(group.windows)}
     </section>`;
   }).join('');
 }
@@ -1263,11 +1263,16 @@ function hxShiftWord(count, one, many) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function hxShiftCounts(counts) {
-  const opened = counts && counts.opened ? counts.opened : { inside: 0, before: 0 };
-  const closed = counts && counts.closed ? counts.closed : { inside: 0, after: 0, missing: 0 };
-  return `<p class="mb-1 mt-3"><strong>Abertos no plantão:</strong> ${hxShiftWord(opened.inside, 'criado no horário', 'criados no horário')}, ${hxShiftWord(opened.before, 'já existia antes', 'já existiam antes')}.</p>
-    <p class="mb-0"><strong>Fechados no plantão:</strong> ${hxShiftWord(closed.inside, 'no horário', 'no horário')}, ${hxShiftWord(closed.after, 'depois do fim', 'depois do fim')}, ${hxShiftWord(closed.missing, 'Não passou', 'Não passou')}.</p>`;
+function hxShiftCounts(windows) {
+  return (Array.isArray(windows) ? windows : []).map(window => {
+    const opened = window && window.opened ? window.opened : { inside: 0, before: 0 };
+    const closed = window && window.closed ? window.closed : { inside: 0, after: 0, missing: 0 };
+    return `<div class="mt-3">
+      <p class="mb-1"><strong>${jrEsc(window && window.label)}</strong></p>
+      <p class="mb-1"><strong>Abertos no plantão:</strong> ${hxShiftWord(opened.inside, 'criado no horário', 'criados no horário')}, ${hxShiftWord(opened.before, 'já existia antes', 'já existiam antes')}.</p>
+      <p class="mb-0"><strong>Fechados no plantão:</strong> ${hxShiftWord(closed.inside, 'no horário', 'no horário')}, ${hxShiftWord(closed.after, 'depois do fim', 'depois do fim')}, ${hxShiftWord(closed.missing, 'Não passou', 'Não passou')}.</p>
+    </div>`;
+  }).join('');
 }
 
 function hxRead(event) {

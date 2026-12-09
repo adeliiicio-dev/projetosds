@@ -2216,17 +2216,25 @@ function testOvertimeShiftCounts() {
     created: created ? { at: created, missing: false } : { at: '', missing: true },
     productionOk: production ? { at: production, missing: false } : { at: '', missing: true, text: 'Não passou' }
   });
-  const counts = jira.overtimeShiftCounts([
+  const windows = jira.overtimeShiftCounts([
     ticket('LC-1', '02/12/2026', '18:00', '22:00', '2026-12-02T19:30:00-03:00', '2026-12-02T20:00:00-03:00'),
-    ticket('lc-1', '02/12/2026', '22:00', '02:00', '2026-12-03T01:00:00-03:00', '2026-12-03T01:30:00-03:00'),
     ticket('LC-2', '02/12/2026', '18:00', '22:00', '2026-12-02T10:00:00-03:00', '2026-12-02T23:10:00-03:00'),
+    ticket('lc-2', '2/12/2026', '18:00', '22:00', '2026-12-02T10:00:00-03:00', '2026-12-02T23:10:00-03:00'),
     ticket('LC-3', '02/12/2026', '18:00', '22:00', '2026-12-02T23:30:00-03:00', ''),
-    ticket('LC-4', '02/12/2026', '22:00', '02:00', '2026-12-03T01:00:00-03:00', '2026-12-03T03:00:00-03:00'),
     ticket('LC-5', '02/12/2026', '18:00', '22:00', '2026-12-02T18:00:00-03:00', '2026-12-02T22:00:00-03:00'),
-    ticket('LC-6', '02/12/2026', '18:00', '22:00', '2026-12-02T19:00:00-03:00', '2026-12-02T17:30:00-03:00')
+    ticket('LC-6', '02/12/2026', '18:00', '22:00', '2026-12-02T19:00:00-03:00', '2026-12-02T17:30:00-03:00'),
+    ticket('LC-1', '02/12/2026', '01:00', '03:15', '2026-12-02T02:00:00-03:00', '2026-12-02T04:00:00-03:00'),
+    ticket('LC-4', '02/12/2026', '1:00', '3:15', '2026-12-02T00:30:00-03:00', '')
   ]);
-  assert.deepEqual(counts.opened, { inside: 4, before: 1 });
-  assert.deepEqual(counts.closed, { inside: 2, after: 2, missing: 1 });
+  assert.deepEqual(windows.map(window => window.label), [
+    '02/12/2026 18:00–22:00',
+    '02/12/2026 01:00–03:15'
+  ]);
+  assert.deepEqual(windows[0].opened, { inside: 3, before: 1 });
+  assert.deepEqual(windows[0].closed, { inside: 2, after: 1, missing: 1 });
+  assert.deepEqual(windows[1].opened, { inside: 1, before: 1 });
+  assert.deepEqual(windows[1].closed, { inside: 0, after: 1, missing: 1 });
+  assert.notDeepEqual(windows[0].opened, windows[1].opened);
   const issue = {
     fields: { created: '2026-12-02T19:30:00.000-0300' },
     changelog: {
@@ -2243,10 +2251,17 @@ function testOvertimeShiftCounts() {
   assert.equal(report.groups[0].tickets.length, 2);
   assert.equal(report.groups[0].tickets[1].campaign, 'Outra');
   assert.equal(report.groups[0].tickets[1].start, '22:00');
-  assert.deepEqual(report.groups[0].counts, {
+  assert.deepEqual(report.groups[0].windows.map(window => window.label), [
+    '02/12/2026 18:00–22:00',
+    '02/12/2026 22:00–02:00'
+  ]);
+  assert.deepEqual(report.groups[0].windows[0], {
+    label: '02/12/2026 18:00–22:00',
     opened: { inside: 1, before: 0 },
     closed: { inside: 1, after: 0, missing: 0 }
   });
+  assert.deepEqual(report.groups[0].windows[1].opened, { inside: 0, before: 1 });
+  assert.deepEqual(report.groups[0].windows[1].closed, { inside: 0, after: 0, missing: 0 });
 }
 
 async function main() {
