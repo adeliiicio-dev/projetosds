@@ -1480,6 +1480,108 @@ function overtimeFacts(issue) {
   };
 }
 
+function overtimeDay(value) {
+  const text = String(value || '').trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+    return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  }
+  const local = text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
+  if (!local) return '';
+  const day = Number(local[1]);
+  const month = Number(local[2]);
+  let year = Number(local[3]);
+  if (year < 100) year += 2000;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function overtimeClock(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+function overtimeNextDate(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  const stamp = new Date(Date.UTC(year, month - 1, day));
+  stamp.setUTCDate(stamp.getUTCDate() + 1);
+  return stamp.toISOString().slice(0, 10);
+}
+
+function overtimeLocalInstant(date, minutes) {
+  const hour = String(Math.floor(minutes / 60)).padStart(2, '0');
+  const minute = String(minutes % 60).padStart(2, '0');
+  let utc = Date.parse(`${date}T${hour}:${minute}:00Z`);
+  if (Number.isNaN(utc)) return NaN;
+  for (let step = 0; step < 4; step += 1) {
+    const parts = zonedParts(utc);
+    if (!parts) return NaN;
+    const shownHour = String(Math.floor(parts.minutes / 60)).padStart(2, '0');
+    const shownMinute = String(parts.minutes % 60).padStart(2, '0');
+    const delta = Date.parse(`${date}T${hour}:${minute}:00Z`) - Date.parse(`${parts.date}T${shownHour}:${shownMinute}:00Z`);
+    if (delta === 0) return utc;
+    utc += delta;
+  }
+  return utc;
+}
+
+function overtimeWindow(day, start, end) {
+  const date = overtimeDay(day);
+  const startMinutes = overtimeClock(start);
+  const endMinutes = overtimeClock(end);
+  if (!date || startMinutes == null || endMinutes == null) return null;
+  const startMs = overtimeLocalInstant(date, startMinutes);
+  const endDate = endMinutes < startMinutes ? overtimeNextDate(date) : date;
+  const endMs = overtimeLocalInstant(endDate, endMinutes);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
+  return { startMs, endMs };
+}
+
+function overtimePlace(at, window) {
+  const ms = new Date(at).getTime();
+  if (!window || Number.isNaN(ms)) return '';
+  if (ms < window.startMs) return 'before';
+  if (ms > window.endMs) return 'after';
+  return 'inside';
+}
+
+function overtimeShiftCounts(tickets) {
+  const seen = new Set();
+  const counts = {
+    opened: { inside: 0, before: 0 },
+    closed: { inside: 0, after: 0, missing: 0 }
+  };
+  (Array.isArray(tickets) ? tickets : []).forEach(ticket => {
+    const key = String(ticket && ticket.key || '').toUpperCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    const window = overtimeWindow(ticket.day, ticket.start, ticket.end);
+    const createdAt = ticket.created && ticket.created.at;
+    if (createdAt) {
+      const place = overtimePlace(createdAt, window);
+      if (place === 'inside') counts.opened.inside += 1;
+      if (place === 'before') counts.opened.before += 1;
+    }
+    const closed = ticket.productionOk || {};
+    if (closed.missing || !closed.at) {
+      counts.closed.missing += 1;
+      return;
+    }
+    const place = overtimePlace(closed.at, window);
+    if (place === 'inside') counts.closed.inside += 1;
+    if (place === 'after') counts.closed.after += 1;
+  });
+  return counts;
+}
+
 function overtimeReport(items, lookups) {
   const found = lookups && typeof lookups === 'object' ? lookups : {};
   const groups = [];
@@ -1505,6 +1607,9 @@ function overtimeReport(items, lookups) {
       inProgress: facts ? facts.inProgress : { label: 'IN PROGRESS', at: '', text: 'Não passou', missing: true },
       productionOk: facts ? facts.productionOk : { label: 'PRODUCTION OK', at: '', text: 'Não passou', missing: true }
     });
+  });
+  groups.forEach(group => {
+    group.counts = overtimeShiftCounts(group.tickets);
   });
   return { groups };
 }
@@ -1546,6 +1651,7 @@ const jiraSearchApi = {
   overtimeTickets,
   acceptOvertimeRows,
   overtimeFacts,
+  overtimeShiftCounts,
   overtimeReport,
   statusMoveKind,
   zonedParts,
