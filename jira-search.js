@@ -1586,51 +1586,72 @@ function overtimeWindowId(day, start, end) {
 }
 
 function overtimeShiftCounts(tickets) {
-  const windows = [];
-  const byWindow = new Map();
+  const days = [];
+  const byDay = new Map();
   (Array.isArray(tickets) ? tickets : []).forEach(ticket => {
     const key = String(ticket && ticket.key || '').toUpperCase();
     if (!key) return;
-    const id = overtimeWindowId(ticket.day, ticket.start, ticket.end);
-    if (!byWindow.has(id)) {
-      const parts = overtimeWindowParts(ticket.day, ticket.start, ticket.end);
-      const block = {
-        day: parts.day,
-        hours: parts.hours,
-        seen: new Set(),
-        opened: { inside: 0, before: 0 },
-        closed: { inside: 0, missingKeys: [] }
-      };
-      byWindow.set(id, block);
-      windows.push(block);
+    const parts = overtimeWindowParts(ticket.day, ticket.start, ticket.end);
+    const dayId = overtimeDay(ticket.day) || parts.day;
+    if (!byDay.has(dayId)) {
+      const block = { day: parts.day, bands: [], bandIds: new Set(), seen: new Set(), tickets: [] };
+      byDay.set(dayId, block);
+      days.push(block);
     }
-    const block = byWindow.get(id);
+    const block = byDay.get(dayId);
+    const bandId = overtimeWindowId(ticket.day, ticket.start, ticket.end);
+    if (!block.bandIds.has(bandId)) {
+      const window = overtimeWindow(ticket.day, ticket.start, ticket.end);
+      block.bandIds.add(bandId);
+      block.bands.push({
+        hours: parts.hours,
+        startMs: window ? window.startMs : Number.POSITIVE_INFINITY,
+        endMs: window ? window.endMs : Number.NEGATIVE_INFINITY,
+        valid: !!window
+      });
+    }
     if (block.seen.has(key)) return;
     block.seen.add(key);
-    const window = overtimeWindow(ticket.day, ticket.start, ticket.end);
-    const createdAt = ticket.created && ticket.created.at;
-    if (createdAt) {
-      const place = overtimePlace(createdAt, window);
-      if (place === 'inside') block.opened.inside += 1;
-      if (place === 'before') block.opened.before += 1;
-    }
-    const closed = ticket.productionOk || {};
-    if (closed.missing || !closed.at) {
-      block.closed.missingKeys.push(key);
-      return;
-    }
-    const place = overtimePlace(closed.at, window);
-    if (place === 'inside') block.closed.inside += 1;
+    block.tickets.push(ticket);
   });
-  return windows.map(block => ({
-    day: block.day,
-    hours: block.hours,
-    opened: block.opened,
-    closed: {
-      inside: block.closed.inside,
-      missingKeys: block.closed.missingKeys
-    }
-  }));
+  return days.map(block => {
+    const bands = block.bands.slice().sort((left, right) => {
+      if (left.valid !== right.valid) return left.valid ? -1 : 1;
+      return left.startMs - right.startMs || left.endMs - right.endMs;
+    });
+    const valid = bands.filter(band => band.valid);
+    const span = valid.length ? {
+      startMs: Math.min(...valid.map(band => band.startMs)),
+      endMs: Math.max(...valid.map(band => band.endMs))
+    } : null;
+    const opened = { inside: 0, before: 0 };
+    const closed = { inside: 0, missingKeys: [] };
+    let worked = 0;
+    block.tickets.forEach(ticket => {
+      const key = String(ticket.key || '').toUpperCase();
+      const createdAt = ticket.created && ticket.created.at;
+      if (createdAt) {
+        const place = overtimePlace(createdAt, span);
+        if (place === 'inside') opened.inside += 1;
+        if (place === 'before') opened.before += 1;
+      }
+      const progress = ticket.inProgress || {};
+      if (progress.at && !progress.missing && overtimePlace(progress.at, span) === 'inside') worked += 1;
+      const done = ticket.productionOk || {};
+      if (done.missing || !done.at) {
+        closed.missingKeys.push(key);
+        return;
+      }
+      if (overtimePlace(done.at, span) === 'inside') closed.inside += 1;
+    });
+    return {
+      day: block.day,
+      hours: bands.map(band => band.hours).join(', '),
+      opened,
+      closed,
+      worked
+    };
+  });
 }
 
 function overtimeReport(items, lookups) {

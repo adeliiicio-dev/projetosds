@@ -1276,6 +1276,7 @@ function hxShiftCounts(windows) {
     return `<tr>
       <td>${jrEsc(item && item.day || '—')}</td>
       <td>${jrEsc(item && item.hours || '—')}</td>
+      <td>${jrEsc(item && item.worked || 0)}</td>
       <td>${jrEsc(opened.inside)}</td>
       <td>${jrEsc(opened.before)}</td>
       <td>${jrEsc(closed.inside)}</td>
@@ -1286,6 +1287,7 @@ function hxShiftCounts(windows) {
     <thead><tr>
       <th>Data</th>
       <th>Hora</th>
+      <th>Tickets trabalhados</th>
       <th>Criados durante o plantão</th>
       <th>Criados anteriormente</th>
       <th>Fechados durante o plantão</th>
