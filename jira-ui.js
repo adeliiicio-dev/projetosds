@@ -1259,20 +1259,40 @@ function hxRender() {
   }).join('');
 }
 
-function hxShiftWord(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
+function hxMissingCell(keys) {
+  if (window.jiraSearch && typeof window.jiraSearch.overtimeMissingCell === 'function') {
+    return window.jiraSearch.overtimeMissingCell(keys);
+  }
+  const list = Array.isArray(keys) ? keys.filter(Boolean) : [];
+  return list.length ? list.join(', ') : '0';
 }
 
 function hxShiftCounts(windows) {
-  return (Array.isArray(windows) ? windows : []).map(window => {
-    const opened = window && window.opened ? window.opened : { inside: 0, before: 0 };
-    const closed = window && window.closed ? window.closed : { inside: 0, after: 0, missing: 0 };
-    return `<div class="mt-3">
-      <p class="mb-1"><strong>${jrEsc(window && window.label)}</strong></p>
-      <p class="mb-1"><strong>Abertos no plantão:</strong> ${hxShiftWord(opened.inside, 'criado no horário', 'criados no horário')}, ${hxShiftWord(opened.before, 'já existia antes', 'já existiam antes')}.</p>
-      <p class="mb-0"><strong>Fechados no plantão:</strong> ${hxShiftWord(closed.inside, 'no horário', 'no horário')}, ${hxShiftWord(closed.after, 'depois do fim', 'depois do fim')}, ${hxShiftWord(closed.missing, 'Não passou', 'Não passou')}.</p>
-    </div>`;
+  const list = Array.isArray(windows) ? windows : [];
+  if (!list.length) return '';
+  const rows = list.map(item => {
+    const opened = item && item.opened ? item.opened : { inside: 0, before: 0 };
+    const closed = item && item.closed ? item.closed : { inside: 0, missingKeys: [] };
+    return `<tr>
+      <td>${jrEsc(item && item.day || '—')}</td>
+      <td>${jrEsc(item && item.hours || '—')}</td>
+      <td>${jrEsc(opened.inside)}</td>
+      <td>${jrEsc(opened.before)}</td>
+      <td>${jrEsc(closed.inside)}</td>
+      <td>${jrEsc(hxMissingCell(closed.missingKeys))}</td>
+    </tr>`;
   }).join('');
+  return `<div class="table-wrap mt-3"><table class="table table-sm table-dark table-bordered mb-0">
+    <thead><tr>
+      <th>Data</th>
+      <th>Hora</th>
+      <th>Criados durante o plantão</th>
+      <th>Criados anteriormente</th>
+      <th>Fechados durante o plantão</th>
+      <th>Não passou</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
 }
 
 function hxRead(event) {

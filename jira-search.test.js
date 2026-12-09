@@ -2226,14 +2226,18 @@ function testOvertimeShiftCounts() {
     ticket('LC-1', '02/12/2026', '01:00', '03:15', '2026-12-02T02:00:00-03:00', '2026-12-02T04:00:00-03:00'),
     ticket('LC-4', '02/12/2026', '1:00', '3:15', '2026-12-02T00:30:00-03:00', '')
   ]);
-  assert.deepEqual(windows.map(window => window.label), [
-    '02/12/2026 18:00–22:00',
-    '02/12/2026 01:00–03:15'
+  assert.deepEqual(windows.map(window => [window.day, window.hours]), [
+    ['02/12/2026', '18:00–22:00'],
+    ['02/12/2026', '01:00–03:15']
   ]);
   assert.deepEqual(windows[0].opened, { inside: 3, before: 1 });
-  assert.deepEqual(windows[0].closed, { inside: 2, after: 1, missing: 1 });
+  assert.deepEqual(windows[0].closed.inside, 2);
+  assert.deepEqual(windows[0].closed.missingKeys, ['LC-3']);
+  assert.ok(jira.overtimeMissingCell(windows[0].closed.missingKeys).includes('LC-3'));
+  assert.equal(jira.overtimeMissingCell(windows[0].closed.missingKeys).includes('LC-2'), false);
   assert.deepEqual(windows[1].opened, { inside: 1, before: 1 });
-  assert.deepEqual(windows[1].closed, { inside: 0, after: 1, missing: 1 });
+  assert.deepEqual(windows[1].closed.inside, 0);
+  assert.deepEqual(windows[1].closed.missingKeys, ['LC-4']);
   assert.notDeepEqual(windows[0].opened, windows[1].opened);
   const issue = {
     fields: { created: '2026-12-02T19:30:00.000-0300' },
@@ -2251,17 +2255,19 @@ function testOvertimeShiftCounts() {
   assert.equal(report.groups[0].tickets.length, 2);
   assert.equal(report.groups[0].tickets[1].campaign, 'Outra');
   assert.equal(report.groups[0].tickets[1].start, '22:00');
-  assert.deepEqual(report.groups[0].windows.map(window => window.label), [
-    '02/12/2026 18:00–22:00',
-    '02/12/2026 22:00–02:00'
+  assert.deepEqual(report.groups[0].windows.map(window => [window.day, window.hours]), [
+    ['02/12/2026', '18:00–22:00'],
+    ['02/12/2026', '22:00–02:00']
   ]);
   assert.deepEqual(report.groups[0].windows[0], {
-    label: '02/12/2026 18:00–22:00',
+    day: '02/12/2026',
+    hours: '18:00–22:00',
     opened: { inside: 1, before: 0 },
-    closed: { inside: 1, after: 0, missing: 0 }
+    closed: { inside: 1, missingKeys: [] }
   });
+  assert.equal(jira.overtimeMissingCell(report.groups[0].windows[0].closed.missingKeys), '0');
   assert.deepEqual(report.groups[0].windows[1].opened, { inside: 0, before: 1 });
-  assert.deepEqual(report.groups[0].windows[1].closed, { inside: 0, after: 0, missing: 0 });
+  assert.deepEqual(report.groups[0].windows[1].closed, { inside: 0, missingKeys: [] });
 }
 
 async function main() {

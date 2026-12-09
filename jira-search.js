@@ -1557,7 +1557,7 @@ function overtimeClockText(minutes) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
-function overtimeWindowLabel(day, start, end) {
+function overtimeWindowParts(day, start, end) {
   const date = overtimeDay(day);
   const startMinutes = overtimeClock(start);
   const endMinutes = overtimeClock(end);
@@ -1566,7 +1566,13 @@ function overtimeWindowLabel(day, start, end) {
     : (String(day || '').trim() || '—');
   const startText = startMinutes == null ? (String(start || '').trim() || '—') : overtimeClockText(startMinutes);
   const endText = endMinutes == null ? (String(end || '').trim() || '—') : overtimeClockText(endMinutes);
-  return `${dayText} ${startText}–${endText}`;
+  return { day: dayText, hours: `${startText}–${endText}` };
+}
+
+function overtimeMissingCell(keys) {
+  const list = Array.isArray(keys) ? keys.filter(Boolean) : [];
+  if (!list.length) return '0';
+  return list.join(', ');
 }
 
 function overtimeWindowId(day, start, end) {
@@ -1587,11 +1593,13 @@ function overtimeShiftCounts(tickets) {
     if (!key) return;
     const id = overtimeWindowId(ticket.day, ticket.start, ticket.end);
     if (!byWindow.has(id)) {
+      const parts = overtimeWindowParts(ticket.day, ticket.start, ticket.end);
       const block = {
-        label: overtimeWindowLabel(ticket.day, ticket.start, ticket.end),
+        day: parts.day,
+        hours: parts.hours,
         seen: new Set(),
         opened: { inside: 0, before: 0 },
-        closed: { inside: 0, after: 0, missing: 0 }
+        closed: { inside: 0, missingKeys: [] }
       };
       byWindow.set(id, block);
       windows.push(block);
@@ -1608,17 +1616,20 @@ function overtimeShiftCounts(tickets) {
     }
     const closed = ticket.productionOk || {};
     if (closed.missing || !closed.at) {
-      block.closed.missing += 1;
+      block.closed.missingKeys.push(key);
       return;
     }
     const place = overtimePlace(closed.at, window);
     if (place === 'inside') block.closed.inside += 1;
-    if (place === 'after') block.closed.after += 1;
   });
   return windows.map(block => ({
-    label: block.label,
+    day: block.day,
+    hours: block.hours,
     opened: block.opened,
-    closed: block.closed
+    closed: {
+      inside: block.closed.inside,
+      missingKeys: block.closed.missingKeys
+    }
   }));
 }
 
@@ -1692,6 +1703,7 @@ const jiraSearchApi = {
   acceptOvertimeRows,
   overtimeFacts,
   overtimeShiftCounts,
+  overtimeMissingCell,
   overtimeReport,
   statusMoveKind,
   zonedParts,
