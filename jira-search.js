@@ -1471,12 +1471,21 @@ function overtimeMoment(at, label, missingText) {
   return { label, at, text: overtimeWhen(at), missing: false };
 }
 
+function overtimeStatusMoves(issue) {
+  const times = [];
+  sortedStatusHistory(issue).forEach(move => {
+    if (move.at && !times.includes(move.at)) times.push(move.at);
+  });
+  return times;
+}
+
 function overtimeFacts(issue) {
   const created = issue && issue.fields && issue.fields.created || '';
   return {
     created: overtimeMoment(created, 'New', 'Não houve'),
     inProgress: overtimeMoment(overtimeStatusAt(issue, 'IN PROGRESS'), 'IN PROGRESS', 'Não passou'),
-    productionOk: overtimeMoment(overtimeStatusAt(issue, 'PRODUCTION OK'), 'PRODUCTION OK', 'Não passou')
+    productionOk: overtimeMoment(overtimeStatusAt(issue, 'PRODUCTION OK'), 'PRODUCTION OK', 'Não passou'),
+    moves: overtimeStatusMoves(issue)
   };
 }
 
@@ -1569,12 +1578,6 @@ function overtimeWindowParts(day, start, end) {
   return { day: dayText, hours: `${startText}–${endText}` };
 }
 
-function overtimeMissingCell(keys) {
-  const list = Array.isArray(keys) ? keys.filter(Boolean) : [];
-  if (!list.length) return '0';
-  return list.join(', ');
-}
-
 function overtimeWindowId(day, start, end) {
   const date = overtimeDay(day);
   const startMinutes = overtimeClock(start);
@@ -1583,6 +1586,17 @@ function overtimeWindowId(day, start, end) {
     return `raw|${String(day || '').trim()}|${String(start || '').trim()}|${String(end || '').trim()}`;
   }
   return `${date}|${startMinutes}|${endMinutes}`;
+}
+
+function overtimeMoveTimes(ticket) {
+  const times = [];
+  const add = at => { if (at && !times.includes(at)) times.push(at); };
+  (Array.isArray(ticket && ticket.moves) ? ticket.moves : []).forEach(add);
+  const progress = ticket && ticket.inProgress || {};
+  if (progress.at && !progress.missing) add(progress.at);
+  const done = ticket && ticket.productionOk || {};
+  if (done.at && !done.missing) add(done.at);
+  return times;
 }
 
 function overtimeShiftCounts(tickets) {
@@ -1625,24 +1639,24 @@ function overtimeShiftCounts(tickets) {
       endMs: Math.max(...valid.map(band => band.endMs))
     } : null;
     const opened = { inside: 0, before: 0 };
-    const closed = { inside: 0, missingKeys: [] };
+    const closed = { inside: 0, after: 0 };
     let worked = 0;
     block.tickets.forEach(ticket => {
-      const key = String(ticket.key || '').toUpperCase();
       const createdAt = ticket.created && ticket.created.at;
-      if (createdAt) {
-        const place = overtimePlace(createdAt, span);
-        if (place === 'inside') opened.inside += 1;
-        if (place === 'before') opened.before += 1;
+      const createdPlace = createdAt ? overtimePlace(createdAt, span) : '';
+      const moveInside = overtimeMoveTimes(ticket).some(at => overtimePlace(at, span) === 'inside');
+      if (createdPlace === 'inside') {
+        opened.inside += 1;
+        worked += 1;
+      } else if (createdPlace === 'before' && moveInside) {
+        opened.before += 1;
+        worked += 1;
       }
-      const progress = ticket.inProgress || {};
-      if (progress.at && !progress.missing && overtimePlace(progress.at, span) === 'inside') worked += 1;
       const done = ticket.productionOk || {};
-      if (done.missing || !done.at) {
-        closed.missingKeys.push(key);
-        return;
-      }
-      if (overtimePlace(done.at, span) === 'inside') closed.inside += 1;
+      if (!done.at || done.missing) return;
+      const donePlace = overtimePlace(done.at, span);
+      if (donePlace === 'inside') closed.inside += 1;
+      if (donePlace === 'after') closed.after += 1;
     });
     return {
       day: block.day,
@@ -1677,7 +1691,8 @@ function overtimeReport(items, lookups) {
       error: looked.error || '',
       created: facts ? facts.created : { label: 'New', at: '', text: 'Não houve', missing: true },
       inProgress: facts ? facts.inProgress : { label: 'IN PROGRESS', at: '', text: 'Não passou', missing: true },
-      productionOk: facts ? facts.productionOk : { label: 'PRODUCTION OK', at: '', text: 'Não passou', missing: true }
+      productionOk: facts ? facts.productionOk : { label: 'PRODUCTION OK', at: '', text: 'Não passou', missing: true },
+      moves: facts && Array.isArray(facts.moves) ? facts.moves : []
     });
   });
   groups.forEach(group => {
@@ -1724,7 +1739,6 @@ const jiraSearchApi = {
   acceptOvertimeRows,
   overtimeFacts,
   overtimeShiftCounts,
-  overtimeMissingCell,
   overtimeReport,
   statusMoveKind,
   zonedParts,

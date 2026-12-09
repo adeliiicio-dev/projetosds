@@ -1259,20 +1259,12 @@ function hxRender() {
   }).join('');
 }
 
-function hxMissingCell(keys) {
-  if (window.jiraSearch && typeof window.jiraSearch.overtimeMissingCell === 'function') {
-    return window.jiraSearch.overtimeMissingCell(keys);
-  }
-  const list = Array.isArray(keys) ? keys.filter(Boolean) : [];
-  return list.length ? list.join(', ') : '0';
-}
-
 function hxShiftCounts(windows) {
   const list = Array.isArray(windows) ? windows : [];
   if (!list.length) return '';
   const rows = list.map(item => {
     const opened = item && item.opened ? item.opened : { inside: 0, before: 0 };
-    const closed = item && item.closed ? item.closed : { inside: 0, missingKeys: [] };
+    const closed = item && item.closed ? item.closed : { inside: 0, after: 0 };
     return `<tr>
       <td>${jrEsc(item && item.day || '—')}</td>
       <td>${jrEsc(item && item.hours || '—')}</td>
@@ -1280,7 +1272,7 @@ function hxShiftCounts(windows) {
       <td>${jrEsc(opened.inside)}</td>
       <td>${jrEsc(opened.before)}</td>
       <td>${jrEsc(closed.inside)}</td>
-      <td>${jrEsc(hxMissingCell(closed.missingKeys))}</td>
+      <td>${jrEsc(closed.after || 0)}</td>
     </tr>`;
   }).join('');
   return `<div class="table-wrap mt-3"><table class="table table-sm table-dark table-bordered mb-0">
@@ -1291,7 +1283,7 @@ function hxShiftCounts(windows) {
       <th>Criados durante o plantão</th>
       <th>Criados anteriormente</th>
       <th>Fechados durante o plantão</th>
-      <th>Não passou</th>
+      <th>Fechados posteriormente</th>
     </tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;

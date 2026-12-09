@@ -2208,33 +2208,33 @@ async function testOvertimeSearch() {
 }
 
 function testOvertimeShiftCounts() {
-  const ticket = (key, day, start, end, created, production, progress) => ({
+  const ticket = (key, day, start, end, created, production, moves) => ({
     key,
     day,
     start,
     end,
     created: created ? { at: created, missing: false } : { at: '', missing: true },
-    productionOk: production ? { at: production, missing: false } : { at: '', missing: true, text: 'Não passou' },
-    inProgress: progress ? { at: progress, missing: false } : { at: '', missing: true }
+    productionOk: production ? { at: production, missing: false } : { at: '', missing: true },
+    moves: Array.isArray(moves) ? moves : []
   });
   const windows = jira.overtimeShiftCounts([
-    ticket('LC-A', '02/12/2026', '16:00', '21:00', '2026-12-02T02:00:00-03:00', '', '2026-12-02T02:10:00-03:00'),
-    ticket('lc-a', '02/12/2026', '01:00', '03:15', '2026-12-02T12:00:00-03:00', '2026-12-02T18:00:00-03:00', '2026-12-02T17:00:00-03:00'),
-    ticket('LC-B', '02/12/2026', '01:00', '03:15', '2026-12-02T10:00:00-03:00', '2026-12-02T18:00:00-03:00', '2026-12-02T17:00:00-03:00'),
-    ticket('LC-C', '02/12/2026', '01:00', '03:15', '2026-12-02T00:30:00-03:00', '2026-12-02T22:30:00-03:00', '2026-12-02T00:40:00-03:00'),
-    ticket('LC-D', '02/12/2026', '16:00', '21:00', '2026-12-02T12:00:00-03:00', '', ''),
-    ticket('LC-E', '03/12/2026', '09:00', '12:00', '2026-12-03T10:00:00-03:00', '', '2026-12-03T10:30:00-03:00')
+    ticket('LC-A', '02/12/2026', '16:00', '21:00', '2026-12-02T02:00:00-03:00', '', ['2026-12-02T02:10:00-03:00']),
+    ticket('lc-a', '02/12/2026', '01:00', '03:15', '2026-12-02T12:00:00-03:00', '2026-12-02T18:00:00-03:00', ['2026-12-02T17:00:00-03:00']),
+    ticket('LC-B', '02/12/2026', '01:00', '03:15', '2026-12-02T10:00:00-03:00', '2026-12-02T18:00:00-03:00', ['2026-12-02T17:00:00-03:00']),
+    ticket('LC-C', '02/12/2026', '01:00', '03:15', '2026-12-02T00:30:00-03:00', '2026-12-02T22:30:00-03:00', ['2026-12-02T17:00:00-03:00']),
+    ticket('LC-D', '02/12/2026', '16:00', '21:00', '2026-12-02T12:00:00-03:00', '', []),
+    ticket('LC-F', '02/12/2026', '16:00', '21:00', '2026-12-02T00:10:00-03:00', '2026-12-02T00:20:00-03:00', ['2026-12-02T00:20:00-03:00']),
+    ticket('LC-E', '03/12/2026', '09:00', '12:00', '2026-12-03T10:00:00-03:00', '', ['2026-12-03T10:30:00-03:00'])
   ]);
   assert.equal(windows.length, 2);
   assert.equal(windows[0].day, '02/12/2026');
   assert.equal(windows[0].hours, '01:00–03:15, 16:00–21:00');
   assert.deepEqual(windows[0].opened, { inside: 3, before: 1 });
+  assert.equal(windows[0].opened.inside + windows[0].opened.before, windows[0].worked);
   assert.equal(windows[0].closed.inside, 1);
-  assert.deepEqual(windows[0].closed.missingKeys, ['LC-A', 'LC-D']);
-  assert.ok(jira.overtimeMissingCell(windows[0].closed.missingKeys).includes('LC-A'));
-  assert.equal(jira.overtimeMissingCell(windows[0].closed.missingKeys).includes('LC-B'), false);
-  assert.equal(windows[0].worked, 2);
-  assert.deepEqual([windows[1].day, windows[1].hours, windows[1].worked], ['03/12/2026', '09:00–12:00', 1]);
+  assert.equal(windows[0].closed.after, 1);
+  assert.deepEqual([windows[1].day, windows[1].hours], ['03/12/2026', '09:00–12:00']);
+  assert.equal(windows[1].opened.inside + windows[1].opened.before, windows[1].worked);
   const issue = {
     fields: { created: '2026-12-02T19:30:00.000-0300' },
     changelog: {
@@ -2256,10 +2256,10 @@ function testOvertimeShiftCounts() {
     day: '02/12/2026',
     hours: '18:00–22:00, 22:00–02:00',
     opened: { inside: 1, before: 0 },
-    closed: { inside: 1, missingKeys: [] },
+    closed: { inside: 1, after: 0 },
     worked: 1
   });
-  assert.equal(jira.overtimeMissingCell(report.groups[0].windows[0].closed.missingKeys), '0');
+  assert.equal(report.groups[0].windows[0].opened.inside + report.groups[0].windows[0].opened.before, report.groups[0].windows[0].worked);
 }
 
 async function main() {
