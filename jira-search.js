@@ -912,10 +912,6 @@ function nextIsoDate(iso) {
   return shiftIsoDate(iso, 1);
 }
 
-function previousIsoDate(iso) {
-  return shiftIsoDate(iso, -1);
-}
-
 function assertSubsInput(input) {
   if (!input || typeof input !== 'object') fail(400, 'Filtros inválidos.');
   const allDay = input.allDay === true;
@@ -1134,7 +1130,7 @@ function subsReport(issues, filters, options = {}) {
         const bucket = byCode.get(block.code);
         if (!bucket) return;
         todos.forEach(todo => {
-          if (todo.date && createdParts.date === previousIsoDate(todo.date)) bucket.previousTodo += 1;
+          if (todo.date) bucket.previousTodo += 1;
         });
       });
       return;

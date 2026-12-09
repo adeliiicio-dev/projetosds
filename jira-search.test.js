@@ -1673,7 +1673,7 @@ async function testSubsReport() {
   assert.equal(byCode.SAMCOL.tickets, 1);
   assert.equal(byCode.SEM.tickets, 1);
   assert.equal(byCode.SECH.createdBand, 'das 18 às 19 hrs');
-  assert.equal(byCode.SECH.previousTodo, 1);
+  assert.equal(byCode.SECH.previousTodo, 2);
   assert.equal(byCode.SEPR.previousTodo, 0);
   assert.equal(byCode.SAMCOL.previousTodo, 0);
   assert.equal(byCode.SECH.created.average, '18:30');
@@ -1726,6 +1726,31 @@ async function testSubsReport() {
   assert.equal(tiedPeru.tickets, 0);
   assert.equal(tiedPeru.previousTodo, 1);
   assert.equal(tiedPeru.requestTodo.count, 0);
+
+  const older = jira.subsReport([
+    subsIssue('LC-40', {
+      subsidiary: 'Chile',
+      created: '2026-11-01T09:00:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-02T11:00:00.000-0300', from: 'New', to: 'Request' },
+        { at: '2026-11-10T18:20:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-41', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:05:00.000-0300',
+      status: 'To Do',
+      histories: [
+        { at: '2026-11-10T18:15:00.000-0300', from: 'New', to: 'Request' },
+        { at: '2026-11-10T18:40:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    })
+  ], filters);
+  const olderChile = older.subs.find(sub => sub.code === 'SECH');
+  assert.equal(olderChile.previousTodo, 1);
+  assert.equal(olderChile.requestTodo.count, 1);
+  assert.equal(olderChile.tickets, 1);
 }
 
 async function testSubsSearch() {

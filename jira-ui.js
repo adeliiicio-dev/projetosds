@@ -1656,8 +1656,8 @@ function jsRenderReport() {
   const note = report.truncated ? '<p class="muted mb-3">A busca atingiu o limite e pode haver mais tickets.</p>' : '';
   const subs = Array.isArray(report.subs) ? report.subs : [];
   const manyDays = jsState.days.size > 1;
-  const ticketsHeader = manyDays ? 'Tickets abertos nos dias' : 'Tickets abertos no dia';
-  const todoHeader = manyDays ? 'Request → To do nos dias' : 'Request → To do no dia';
+  const ticketsHeader = manyDays ? 'Tickets abertos' : 'Tickets abertos no dia';
+  const todoHeader = manyDays ? 'Request → To do' : 'Request → To do no dia';
   const rows = subs.map(sub => `<tr>
       <td>${jrEsc(sub.code)}</td>
       <td>${Number.isFinite(sub.tickets) ? sub.tickets : 0}</td>
@@ -1679,7 +1679,7 @@ function jsRenderReport() {
         <th>New → Request depois das 18:00</th>
         <th>${jrEsc(todoHeader)}</th>
         <th>To do depois das 18:00</th>
-        <th>Request → To do do dia anterior</th>
+        <th>Request > To do anterior</th>
       </tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
