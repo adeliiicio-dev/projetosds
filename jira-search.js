@@ -1239,6 +1239,26 @@ function statusPath(issue) {
 }
 
 const REDONE_LABELS = ['rwiotd', 'raw', 'rwiott', 'rmt', 'rar', 'rsde'];
+const REDONE_FIELD_ID = 'customfield_20916';
+
+function redoneValues(field) {
+  const found = [];
+  const visit = item => {
+    if (item == null || item === '') return;
+    if (Array.isArray(item)) {
+      item.forEach(visit);
+      return;
+    }
+    if (typeof item === 'object') {
+      if (Object.prototype.hasOwnProperty.call(item, 'value')) visit(item.value);
+      return;
+    }
+    const label = String(item).trim().toLowerCase();
+    if (label) found.push(label);
+  };
+  visit(field);
+  return found;
+}
 
 function browseMatches(issue, clean, fieldId) {
   const fields = issue && issue.fields ? issue.fields : {};
@@ -1277,9 +1297,8 @@ function browseRedone(issues, filters, options = {}) {
     total += 1;
     const fields = issue && issue.fields ? issue.fields : {};
     const seen = new Set();
-    (Array.isArray(fields.labels) ? fields.labels : []).forEach(item => {
-      const label = String(item || '').trim().toLowerCase();
-      if (!label || label === skip || seen.has(label) || !Object.prototype.hasOwnProperty.call(counts, label)) return;
+    redoneValues(fields[REDONE_FIELD_ID]).forEach(label => {
+      if (label === skip || seen.has(label) || !Object.prototype.hasOwnProperty.call(counts, label)) return;
       counts[label] += 1;
       seen.add(label);
     });

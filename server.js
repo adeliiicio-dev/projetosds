@@ -756,7 +756,7 @@ async function runBrowse(input, fetchImpl = global.fetch) {
   const catalog = await loadFieldCatalog(config, fetchImpl);
   const subsidiaryField = jira.subsidiaryFieldId(catalog);
   const jql = jira.buildBrowseJql(input, subsidiaryField);
-  const fields = ['summary', 'status', 'labels', 'created'].concat(subsidiaryField ? [subsidiaryField] : []);
+  const fields = ['summary', 'status', 'labels', 'created', 'customfield_20916'].concat(subsidiaryField ? [subsidiaryField] : []);
   const collected = await jira.collectIssues(body => jiraPost(config, body, fetchImpl), jql, fields);
   if (advanced) {
     for (const issue of collected.issues) {

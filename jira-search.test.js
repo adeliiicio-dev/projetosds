@@ -1955,11 +1955,11 @@ function testBrowseRows() {
 
 function testBrowseRedone() {
   const issues = [
-    { key: 'LC-1', fields: { summary: 'Com raw', status: { name: 'To Do' }, labels: ['night', 'RAW', 'rmt'], COE_subsidiaries: 'Chile' } },
-    { key: 'LC-2', fields: { summary: 'Só o label buscado', status: { name: 'New' }, labels: ['night'], COE_subsidiaries: 'Chile' } },
-    { key: 'LC-3', fields: { summary: 'Vários', status: { name: 'Request' }, labels: ['night', 'rwiotd', 'raw', 'raw', 'rar'], COE_subsidiaries: 'SECH' } },
-    { key: 'LC-4', fields: { summary: 'Fora do label', status: { name: 'New' }, labels: ['day', 'rsde'], COE_subsidiaries: 'Chile' } },
-    { key: 'LC-5', fields: { summary: 'Outra sub', status: { name: 'New' }, labels: ['night', 'rwiott'], COE_subsidiaries: 'Peru' } }
+    { key: 'LC-1', fields: { summary: 'Com raw', status: { name: 'To Do' }, labels: ['night', 'rar', 'rsde'], customfield_20916: [{ value: 'RAW' }, { value: 'rmt' }], COE_subsidiaries: 'Chile' } },
+    { key: 'LC-2', fields: { summary: 'Só o label buscado', status: { name: 'New' }, labels: ['night', 'raw'], COE_subsidiaries: 'Chile' } },
+    { key: 'LC-3', fields: { summary: 'Vários', status: { name: 'Request' }, labels: ['night', 'rwiott'], customfield_20916: [{ value: 'rwiotd' }, { value: 'raw' }, { value: 'raw' }, { value: 'rar' }], COE_subsidiaries: 'SECH' } },
+    { key: 'LC-4', fields: { summary: 'Fora do label', status: { name: 'New' }, labels: ['day', 'rsde'], customfield_20916: { value: 'rsde' }, COE_subsidiaries: 'Chile' } },
+    { key: 'LC-5', fields: { summary: 'Outra sub', status: { name: 'New' }, labels: ['night', 'rwiott'], customfield_20916: { value: 'rwiott' }, COE_subsidiaries: 'Peru' } }
   ];
   const redone = jira.browseRedone(issues, { sub: 'Chile', label: 'night' });
   assert.equal(redone.total, 3);
@@ -1978,8 +1978,8 @@ function testBrowseRedone() {
   assert.equal(byLabel.rsde.count, 0);
   assert.equal(byLabel.rsde.percent, '0%');
   const searched = jira.browseRedone([
-    { key: 'LC-6', fields: { labels: ['raw', 'rmt', 'night'], status: { name: 'To Do' }, COE_subsidiaries: 'Chile' } },
-    { key: 'LC-7', fields: { labels: ['raw'], status: { name: 'New' }, COE_subsidiaries: 'Chile' } }
+    { key: 'LC-6', fields: { labels: ['raw', 'night'], customfield_20916: [{ value: 'raw' }, { value: 'rmt' }], status: { name: 'To Do' }, COE_subsidiaries: 'Chile' } },
+    { key: 'LC-7', fields: { labels: ['raw', 'rmt'], customfield_20916: { value: 'raw' }, status: { name: 'New' }, COE_subsidiaries: 'Chile' } }
   ], { label: 'raw' });
   assert.equal(searched.total, 2);
   assert.equal(searched.labels.some(item => item.label === 'raw'), false);
@@ -1987,6 +1987,37 @@ function testBrowseRedone() {
   assert.equal(searchedRmt.count, 1);
   assert.equal(searchedRmt.percent, '50%');
   assert.ok(searched.labels.every(item => item.label !== 'night'));
+}
+
+function testBrowseRedoneField() {
+  const redone = jira.browseRedone([
+    {
+      key: 'LC-80',
+      fields: {
+        summary: 'Valor no campo',
+        status: { name: 'To Do' },
+        labels: ['night', 'raw', 'rwiott', 'rmt', 'rar', 'rsde'],
+        customfield_20916: { value: 'rwiotd' }
+      }
+    },
+    {
+      key: 'LC-81',
+      fields: {
+        summary: 'Só Labels',
+        status: { name: 'New' },
+        labels: ['night', 'raw', 'rmt', 'rar']
+      }
+    }
+  ], { label: 'night' });
+  assert.equal(redone.total, 2);
+  const byLabel = Object.fromEntries(redone.labels.map(item => [item.label, item]));
+  assert.equal(byLabel.rwiotd.count, 1);
+  assert.equal(byLabel.rwiotd.percent, '50%');
+  assert.equal(byLabel.raw.count, 0);
+  assert.equal(byLabel.rwiott.count, 0);
+  assert.equal(byLabel.rmt.count, 0);
+  assert.equal(byLabel.rar.count, 0);
+  assert.equal(byLabel.rsde.count, 0);
 }
 
 function testBrowseDates() {
@@ -2010,7 +2041,7 @@ function testBrowseDates() {
   assert.throws(() => jira.buildBrowseJql({ label: 'night', dateFrom: '2026-02-31' }, ''), /Data inválida/);
   assert.throws(() => jira.buildBrowseJql({ label: 'night', dateFrom: '2026-11-12', dateTo: '2026-11-10' }, ''), /data final/);
   const issues = [
-    { key: 'LC-1', fields: { summary: 'Início', status: { name: 'To Do' }, labels: ['night', 'raw'], created: '2026-11-10T00:00:00.000-0300', COE_subsidiaries: 'Chile' } },
+    { key: 'LC-1', fields: { summary: 'Início', status: { name: 'To Do' }, labels: ['night', 'rmt'], customfield_20916: { value: 'raw' }, created: '2026-11-10T00:00:00.000-0300', COE_subsidiaries: 'Chile' } },
     { key: 'LC-2', fields: { summary: 'Antes', status: { name: 'New' }, labels: ['night', 'rmt'], created: '2026-11-09T23:30:00.000-0300', COE_subsidiaries: 'Chile' } },
     { key: 'LC-3', fields: { summary: 'Ainda no dia', status: { name: 'Request' }, labels: ['night'], created: '2026-11-11T02:30:00.000Z', COE_subsidiaries: 'Chile' } },
     { key: 'LC-4', fields: { summary: 'Dia seguinte', status: { name: 'New' }, labels: ['night', 'rar'], created: '2026-11-11T03:00:00.000Z', COE_subsidiaries: 'Chile' } }
@@ -2061,6 +2092,7 @@ async function testBrowseSearch() {
       assert.equal(body.jql.includes('project = LC'), true);
       assert.ok(body.fields.includes('summary'));
       assert.ok(body.fields.includes('labels'));
+      assert.ok(body.fields.includes('customfield_20916'));
       assert.ok(body.fields.includes('created'));
       assert.ok(body.fields.includes('customfield_10234'));
       return {
@@ -2419,6 +2451,7 @@ async function main() {
   await testSubsSearch();
   testBrowseRows();
   testBrowseRedone();
+  testBrowseRedoneField();
   testBrowseDates();
   await testBrowseSearch();
   testOvertimeSheet();
