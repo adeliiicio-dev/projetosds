@@ -1884,6 +1884,25 @@ function testBrowseRows() {
   assert.ok(labelOnly.includes('project = LC AND labels = "a\\"b"'));
   assert.throws(() => jira.buildBrowseJql({}), /sub ou o label/);
   assert.throws(() => jira.buildBrowseJql({ sub: 'Brasil' }), /sub conhecida/);
+  const colombia = jira.buildBrowseJql({ sub: 'Colombia' }, 'customfield_19176');
+  assert.equal(colombia.includes('DURING'), false);
+  assert.ok(colombia.includes('cf[19176] = "Colombia"'));
+  assert.equal(colombia.includes('SAMCOL'), false);
+  const colombiaCode = jira.buildBrowseJql({ sub: 'SAMCOL' }, 'customfield_19176');
+  assert.ok(colombiaCode.includes('cf[19176] = "Colombia"'));
+  assert.equal(colombiaCode.includes('SAMCOL'), false);
+  const chileOnSameField = jira.buildBrowseJql({ sub: 'Chile' }, 'customfield_19176');
+  assert.ok(chileOnSameField.includes('cf[19176] = "Chile"'));
+  assert.ok(chileOnSameField.includes('cf[19176] = "SECH"'));
+  const peru = jira.buildBrowseJql({ sub: 'Peru' }, 'customfield_19176');
+  assert.ok(peru.includes('cf[19176] = "Peru"'));
+  assert.ok(peru.includes('cf[19176] = "SEPR"'));
+  const mexico = jira.buildBrowseJql({ sub: 'Mexico' }, 'customfield_19176');
+  assert.ok(mexico.includes('cf[19176] = "Mexico"'));
+  assert.ok(mexico.includes('cf[19176] = "SEM"'));
+  const colombiaOtherField = jira.buildBrowseJql({ sub: 'Colombia' }, 'customfield_10234');
+  assert.ok(colombiaOtherField.includes('cf[10234] = "Colombia"'));
+  assert.ok(colombiaOtherField.includes('cf[10234] = "SAMCOL"'));
   const rows = jira.browseRows([
     {
       key: 'LC-40',

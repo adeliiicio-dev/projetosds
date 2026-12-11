@@ -1207,7 +1207,10 @@ function buildBrowseJql(filters, fieldId) {
     const field = browseField(fieldId);
     const values = [];
     clean.blocks.forEach(block => {
-      [block.name, block.code].forEach(value => {
+      const options = field === 'cf[19176]' && block.code === 'SAMCOL'
+        ? [block.name]
+        : [block.name, block.code];
+      options.forEach(value => {
         if (!values.includes(value)) values.push(value);
       });
     });
