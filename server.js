@@ -765,11 +765,13 @@ async function runBrowse(input, fetchImpl = global.fetch) {
     }
   }
   const rows = jira.browseRows(collected.issues, input, { fieldId: subsidiaryField, advanced });
+  const redone = jira.browseRedone(collected.issues, input, { fieldId: subsidiaryField });
   return {
     jql,
     truncated: collected.truncated,
     project: 'LAO CoE (LC)',
     advanced,
+    redone: jira.stripSecrets(redone, config.token),
     issues: jira.stripSecrets(rows, config.token).map(row => ({
       ...row,
       url: browseUrl(config.baseUrl, row.key)

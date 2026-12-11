@@ -1223,19 +1223,64 @@ function statusPath(issue) {
   return names;
 }
 
+const REDONE_LABELS = ['rwiotd', 'raw', 'rwiott', 'rmt', 'rar', 'rsde'];
+
+function browseMatches(issue, clean, fieldId) {
+  const fields = issue && issue.fields ? issue.fields : {};
+  const subText = readSubsidiary(fields, fieldId);
+  const shownSub = subText === '(vazio)' ? '' : subText;
+  const wanted = new Set(clean.blocks.map(block => block.code));
+  if (wanted.size && !subsForText(shownSub).some(block => wanted.has(block.code))) return false;
+  if (clean.label) {
+    const labels = Array.isArray(fields.labels) ? fields.labels.map(item => String(item)) : [];
+    if (!labels.includes(clean.label)) return false;
+  }
+  return true;
+}
+
+function redonePercent(count, total) {
+  if (!total || !count) return '0%';
+  const value = Math.round((count / total) * 1000) / 10;
+  return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+}
+
+function browseRedone(issues, filters, options = {}) {
+  const clean = assertBrowseInput(filters);
+  const fieldId = options.fieldId || '';
+  const skip = String(clean.label || '').trim().toLowerCase();
+  const counts = {};
+  REDONE_LABELS.forEach(label => { counts[label] = 0; });
+  let total = 0;
+  (Array.isArray(issues) ? issues : []).forEach(issue => {
+    if (!browseMatches(issue, clean, fieldId)) return;
+    total += 1;
+    const fields = issue && issue.fields ? issue.fields : {};
+    const seen = new Set();
+    (Array.isArray(fields.labels) ? fields.labels : []).forEach(item => {
+      const label = String(item || '').trim().toLowerCase();
+      if (!label || label === skip || seen.has(label) || !Object.prototype.hasOwnProperty.call(counts, label)) return;
+      counts[label] += 1;
+      seen.add(label);
+    });
+  });
+  return {
+    total,
+    labels: REDONE_LABELS.filter(label => label !== skip).map(label => ({
+      label,
+      count: counts[label],
+      percent: redonePercent(counts[label], total)
+    }))
+  };
+}
+
 function browseRows(issues, filters, options = {}) {
   const clean = assertBrowseInput(filters);
   const fieldId = options.fieldId || '';
-  const wanted = new Set(clean.blocks.map(block => block.code));
   return (Array.isArray(issues) ? issues : []).map(issue => {
+    if (!browseMatches(issue, clean, fieldId)) return null;
     const fields = issue && issue.fields ? issue.fields : {};
     const subText = readSubsidiary(fields, fieldId);
     const shownSub = subText === '(vazio)' ? '' : subText;
-    if (wanted.size && !subsForText(shownSub).some(block => wanted.has(block.code))) return null;
-    if (clean.label) {
-      const labels = Array.isArray(fields.labels) ? fields.labels.map(item => String(item)) : [];
-      if (!labels.includes(clean.label)) return null;
-    }
     const row = {
       key: issue && issue.key ? String(issue.key) : '',
       summary: typeof fields.summary === 'string' ? fields.summary : '',
@@ -1728,6 +1773,7 @@ const jiraSearchApi = {
   assertBrowseInput,
   buildBrowseJql,
   browseRows,
+  browseRedone,
   browseColumnValues,
   browseFilterRows,
   parseOvertimeSheet,

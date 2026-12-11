@@ -1930,6 +1930,42 @@ function testBrowseRows() {
   assert.equal(jira.browseFilterRows(table, { summary: 'Portal', sub: 'Chile' }).length, 1);
 }
 
+function testBrowseRedone() {
+  const issues = [
+    { key: 'LC-1', fields: { summary: 'Com raw', status: { name: 'To Do' }, labels: ['night', 'RAW', 'rmt'], COE_subsidiaries: 'Chile' } },
+    { key: 'LC-2', fields: { summary: 'Só o label buscado', status: { name: 'New' }, labels: ['night'], COE_subsidiaries: 'Chile' } },
+    { key: 'LC-3', fields: { summary: 'Vários', status: { name: 'Request' }, labels: ['night', 'rwiotd', 'raw', 'raw', 'rar'], COE_subsidiaries: 'SECH' } },
+    { key: 'LC-4', fields: { summary: 'Fora do label', status: { name: 'New' }, labels: ['day', 'rsde'], COE_subsidiaries: 'Chile' } },
+    { key: 'LC-5', fields: { summary: 'Outra sub', status: { name: 'New' }, labels: ['night', 'rwiott'], COE_subsidiaries: 'Peru' } }
+  ];
+  const redone = jira.browseRedone(issues, { sub: 'Chile', label: 'night' });
+  assert.equal(redone.total, 3);
+  assert.deepEqual(redone.labels.map(item => item.label), ['rwiotd', 'raw', 'rwiott', 'rmt', 'rar', 'rsde']);
+  const byLabel = Object.fromEntries(redone.labels.map(item => [item.label, item]));
+  assert.equal(byLabel.rwiotd.count, 1);
+  assert.equal(byLabel.rwiotd.percent, '33.3%');
+  assert.equal(byLabel.raw.count, 2);
+  assert.equal(byLabel.raw.percent, '66.7%');
+  assert.equal(byLabel.rmt.count, 1);
+  assert.equal(byLabel.rmt.percent, '33.3%');
+  assert.equal(byLabel.rar.count, 1);
+  assert.equal(byLabel.rar.percent, '33.3%');
+  assert.equal(byLabel.rwiott.count, 0);
+  assert.equal(byLabel.rwiott.percent, '0%');
+  assert.equal(byLabel.rsde.count, 0);
+  assert.equal(byLabel.rsde.percent, '0%');
+  const searched = jira.browseRedone([
+    { key: 'LC-6', fields: { labels: ['raw', 'rmt', 'night'], status: { name: 'To Do' }, COE_subsidiaries: 'Chile' } },
+    { key: 'LC-7', fields: { labels: ['raw'], status: { name: 'New' }, COE_subsidiaries: 'Chile' } }
+  ], { label: 'raw' });
+  assert.equal(searched.total, 2);
+  assert.equal(searched.labels.some(item => item.label === 'raw'), false);
+  const searchedRmt = searched.labels.find(item => item.label === 'rmt');
+  assert.equal(searchedRmt.count, 1);
+  assert.equal(searchedRmt.percent, '50%');
+  assert.ok(searched.labels.every(item => item.label !== 'night'));
+}
+
 async function testBrowseSearch() {
   const saved = { JIRA_URL: process.env.JIRA_URL, BEARER_TOKEN: process.env.BEARER_TOKEN };
   const token = 'local-test-token';
@@ -2019,6 +2055,10 @@ async function testBrowseSearch() {
     assert.equal(basicData.issues[0].status, 'To Do');
     assert.equal(basicData.issues[0].sub, 'Chile');
     assert.equal(basicData.issues[0].path, undefined);
+    assert.equal(basicData.issues[0].labels, undefined);
+    assert.equal(basicData.redone.total, 1);
+    assert.deepEqual(basicData.redone.labels.map(item => item.label), ['rwiotd', 'raw', 'rwiott', 'rmt', 'rar', 'rsde']);
+    assert.ok(basicData.redone.labels.every(item => item.count === 0 && item.percent === '0%'));
     assert.equal(basicData.project, 'LAO CoE (LC)');
     calls.length = 0;
     const advanced = await requestOnce(port, 'POST', '/api/jira/browse', JSON.stringify({ label: 'night', advanced: true }));
@@ -2300,6 +2340,7 @@ async function main() {
   await testSubsReport();
   await testSubsSearch();
   testBrowseRows();
+  testBrowseRedone();
   await testBrowseSearch();
   testOvertimeSheet();
   testOvertimeShiftCounts();
