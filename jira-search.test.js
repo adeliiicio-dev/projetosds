@@ -876,6 +876,10 @@ async function testHttp() {
   assert.match(browseTab, /Um ticket/);
   assert.match(browseTab, /id="jlSub"/);
   assert.match(browseTab, /id="jlLabel"/);
+  assert.match(browseTab, /id="jlDateFrom"/);
+  assert.match(browseTab, /Data inicial/);
+  assert.match(browseTab, /id="jlDateTo"/);
+  assert.match(browseTab, /Data final/);
   assert.match(browseTab, /Pesquisa avançada/);
   assert.equal(browseTab.includes('id="jrUser"'), false);
   assert.equal(browseTab.includes('id="jrFrom"'), false);
@@ -1966,6 +1970,45 @@ function testBrowseRedone() {
   assert.ok(searched.labels.every(item => item.label !== 'night'));
 }
 
+function testBrowseDates() {
+  const dated = jira.buildBrowseJql({
+    label: 'night',
+    dateFrom: '2026-11-10',
+    dateTo: '2026-11-12'
+  }, '');
+  assert.equal(dated.includes('DURING'), false);
+  assert.ok(dated.includes('created >= "2026/11/10 00:00"'));
+  assert.ok(dated.includes('created < "2026/11/13 00:00"'));
+  const startOnly = jira.buildBrowseJql({ label: 'night', dateFrom: '2026-11-10' }, '');
+  assert.ok(startOnly.includes('created >= "2026/11/10 00:00"'));
+  assert.equal(startOnly.includes('created <'), false);
+  const endOnly = jira.buildBrowseJql({ label: 'night', dateTo: '2026-11-10' }, '');
+  assert.equal(endOnly.includes('created >='), false);
+  assert.ok(endOnly.includes('created < "2026/11/11 00:00"'));
+  const open = jira.buildBrowseJql({ label: 'night', dateFrom: '', dateTo: '  ' }, '');
+  assert.equal(open.includes('created'), false);
+  assert.equal(open.includes('DURING'), false);
+  assert.throws(() => jira.buildBrowseJql({ label: 'night', dateFrom: '2026-02-31' }, ''), /Data inválida/);
+  assert.throws(() => jira.buildBrowseJql({ label: 'night', dateFrom: '2026-11-12', dateTo: '2026-11-10' }, ''), /data final/);
+  const issues = [
+    { key: 'LC-1', fields: { summary: 'Início', status: { name: 'To Do' }, labels: ['night', 'raw'], created: '2026-11-10T00:00:00.000-0300', COE_subsidiaries: 'Chile' } },
+    { key: 'LC-2', fields: { summary: 'Antes', status: { name: 'New' }, labels: ['night', 'rmt'], created: '2026-11-09T23:30:00.000-0300', COE_subsidiaries: 'Chile' } },
+    { key: 'LC-3', fields: { summary: 'Ainda no dia', status: { name: 'Request' }, labels: ['night'], created: '2026-11-11T02:30:00.000Z', COE_subsidiaries: 'Chile' } },
+    { key: 'LC-4', fields: { summary: 'Dia seguinte', status: { name: 'New' }, labels: ['night', 'rar'], created: '2026-11-11T03:00:00.000Z', COE_subsidiaries: 'Chile' } }
+  ];
+  const filters = { label: 'night', dateFrom: '2026-11-10', dateTo: '2026-11-10' };
+  const rows = jira.browseRows(issues, filters);
+  assert.deepEqual(rows.map(row => row.key), ['LC-1', 'LC-3']);
+  const redone = jira.browseRedone(issues, filters);
+  assert.equal(redone.total, 2);
+  assert.equal(redone.labels.find(item => item.label === 'raw').count, 1);
+  assert.equal(redone.labels.find(item => item.label === 'raw').percent, '50%');
+  assert.equal(redone.labels.find(item => item.label === 'rmt').count, 0);
+  assert.equal(redone.labels.find(item => item.label === 'rar').count, 0);
+  const kept = jira.browseRows(issues, { label: 'night' });
+  assert.deepEqual(kept.map(row => row.key), ['LC-1', 'LC-2', 'LC-3', 'LC-4']);
+}
+
 async function testBrowseSearch() {
   const saved = { JIRA_URL: process.env.JIRA_URL, BEARER_TOKEN: process.env.BEARER_TOKEN };
   const token = 'local-test-token';
@@ -1999,6 +2042,7 @@ async function testBrowseSearch() {
       assert.equal(body.jql.includes('project = LC'), true);
       assert.ok(body.fields.includes('summary'));
       assert.ok(body.fields.includes('labels'));
+      assert.ok(body.fields.includes('created'));
       assert.ok(body.fields.includes('customfield_10234'));
       return {
         ok: true,
@@ -2048,6 +2092,7 @@ async function testBrowseSearch() {
     assert.ok(basicJql.includes('cf[10234] = "Chile"'));
     assert.ok(basicJql.includes('cf[10234] = "SECH"'));
     assert.ok(basicJql.includes(' AND labels = "night"'));
+    assert.equal(basicJql.includes('created'), false);
     assert.equal(calls.some(call => call.method === 'GET' && call.url.includes('/issue/LC-40')), false);
     assert.equal(basicData.issues.length, 1);
     assert.equal(basicData.issues[0].key, 'LC-40');
@@ -2071,6 +2116,20 @@ async function testBrowseSearch() {
     const row = advancedData.issues.find(item => item.key === 'LC-40');
     assert.deepEqual(row.path, ['New', 'Request', 'To do']);
     assert.equal(advancedData.issues.some(item => item.key === 'LC-41'), false);
+    const dated = await requestOnce(port, 'POST', '/api/jira/browse', JSON.stringify({
+      label: 'night',
+      dateFrom: '2026-11-10',
+      dateTo: '2026-11-11'
+    }));
+    assert.equal(dated.status, 200);
+    const datedData = JSON.parse(dated.body);
+    assert.equal(datedData.jql.includes('DURING'), false);
+    assert.ok(datedData.jql.includes('created >= "2026/11/10 00:00"'));
+    assert.ok(datedData.jql.includes('created < "2026/11/12 00:00"'));
+    assert.equal(datedData.issues.length, 0);
+    assert.equal(datedData.redone.total, 0);
+    const badDate = await requestOnce(port, 'POST', '/api/jira/browse', JSON.stringify({ label: 'night', dateTo: '10/11/2026' }));
+    assert.equal(badDate.status, 400);
   } finally {
     await new Promise(resolve => app.close(resolve));
     ['JIRA_URL', 'BEARER_TOKEN'].forEach(key => {
@@ -2341,6 +2400,7 @@ async function main() {
   await testSubsSearch();
   testBrowseRows();
   testBrowseRedone();
+  testBrowseDates();
   await testBrowseSearch();
   testOvertimeSheet();
   testOvertimeShiftCounts();

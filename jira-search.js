@@ -1177,6 +1177,13 @@ function browseField(fieldId) {
   return '"COE_subsidiaries"';
 }
 
+function browseDate(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  if (!isIsoDate(text)) fail(400, 'Data inválida.');
+  return text;
+}
+
 function assertBrowseInput(input) {
   if (!input || typeof input !== 'object') fail(400, 'Filtros inválidos.');
   const sub = String(input.sub || '').trim();
@@ -1187,7 +1194,10 @@ function assertBrowseInput(input) {
   }
   const blocks = sub ? subsForText(sub) : [];
   if (sub && !blocks.length) fail(400, 'Informe uma sub conhecida: Chile, Peru, Colombia ou Mexico.');
-  return { sub, label, blocks };
+  const dateFrom = browseDate(input.dateFrom);
+  const dateTo = browseDate(input.dateTo);
+  if (dateFrom && dateTo && dateFrom > dateTo) fail(400, 'A data final precisa ser igual ou depois da inicial.');
+  return { sub, label, blocks, dateFrom, dateTo };
 }
 
 function buildBrowseJql(filters, fieldId) {
@@ -1204,6 +1214,8 @@ function buildBrowseJql(filters, fieldId) {
     parts.push(`(${values.map(value => `${field} = ${jqlQuote(value)}`).join(' OR ')})`);
   }
   if (clean.label) parts.push(`labels = ${jqlQuote(clean.label)}`);
+  if (clean.dateFrom) parts.push(`created >= ${jqlQuote(jiraStamp(clean.dateFrom, '00:00'))}`);
+  if (clean.dateTo) parts.push(`created < ${jqlQuote(jiraStamp(nextIsoDate(clean.dateTo), '00:00'))}`);
   return `${parts.join(' AND ')} ORDER BY updated DESC`;
 }
 
@@ -1234,6 +1246,12 @@ function browseMatches(issue, clean, fieldId) {
   if (clean.label) {
     const labels = Array.isArray(fields.labels) ? fields.labels.map(item => String(item)) : [];
     if (!labels.includes(clean.label)) return false;
+  }
+  if (clean.dateFrom || clean.dateTo) {
+    const created = zonedParts(fields.created);
+    if (!created) return false;
+    if (clean.dateFrom && created.date < clean.dateFrom) return false;
+    if (clean.dateTo && created.date >= nextIsoDate(clean.dateTo)) return false;
   }
   return true;
 }

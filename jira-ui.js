@@ -1134,9 +1134,19 @@ async function jlConsult(event) {
   const labelInput = document.getElementById('jlLabel');
   const sub = subInput ? subInput.value.trim() : '';
   const label = labelInput ? labelInput.value.trim() : '';
+  const fromInput = document.getElementById('jlDateFrom');
+  const toInput = document.getElementById('jlDateTo');
+  const dateFrom = fromInput ? fromInput.value.trim() : '';
+  const dateTo = toInput ? toInput.value.trim() : '';
   const advanced = !!(document.getElementById('jlAdvanced') && document.getElementById('jlAdvanced').checked);
   if (!sub && !label) {
     jlState.error = 'Informe a sub ou o label.';
+    jlState.report = null;
+    jlRender();
+    return;
+  }
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    jlState.error = 'A data final precisa ser igual ou depois da inicial.';
     jlState.report = null;
     jlRender();
     return;
@@ -1149,7 +1159,7 @@ async function jlConsult(event) {
     const response = await fetch('/api/jira/browse', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ sub, label, advanced }),
+      body: JSON.stringify({ sub, label, dateFrom, dateTo, advanced }),
       signal: AbortSignal.timeout(JR_SEARCH_TIMEOUT_MS)
     });
     let data = null;
