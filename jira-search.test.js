@@ -24,6 +24,7 @@ function issue(key, extra) {
       status: { name: extra.status || 'To Do' },
       assignee: { displayName: extra.assignee || 'Ada' },
       updated: extra.updated,
+      issuetype: extra.issuetype || { name: 'Knox Approval' },
       ...(extra.fieldsExtra || {})
     },
     changelog: {
@@ -75,7 +76,7 @@ async function testJql() {
   assert.equal(clarification.includes('status changed BY "Ada" DURING'), false);
   assert.equal(clarification.includes('status changed BY "Bruno Costa" DURING'), false);
   assert.equal((clarification.match(/status changed BY/g) || []).length, 2);
-  assert.deepEqual(jira.CLARIFICATION_FIELDS, ['summary', 'status']);
+  assert.deepEqual(jira.CLARIFICATION_FIELDS, ['summary', 'status', 'issuetype']);
   assert.equal(jira.assertSearchInput({ user: ' , ', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }).user, '');
   assert.throws(() => jira.assertSearchInput({ user: 'Ada', timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-10'] }), /depois do inicial/);
   const whole = jira.assertSearchInput({ allDay: true, user: 'Ada', timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-30'] });
@@ -157,6 +158,56 @@ async function testEmptyUserSearch() {
     issue('LC-1', { from: 'Request', to: 'To do', at: '2026-11-10T18:10:00.000-0300', author: 'Bruno Costa' })
   ], FILTERS);
   assert.equal(named.rows.length, 0);
+}
+
+function testIssueTypeFilter() {
+  const clause = 'issuetype in ("Knox Approval", "Customer Success", "3PD Project", "Operations")';
+  const search = jira.buildSearchJql(FILTERS);
+  const open = jira.buildSearchJql({
+    user: '',
+    timeFrom: '18:00',
+    timeTo: '19:00',
+    days: ['2026-11-10'],
+    subsidiaryField: 'customfield_19176'
+  });
+  const clarification = jira.buildClarificationJql(FILTERS);
+  const subs = jira.buildSubsJql({ timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
+  [search, open, clarification, subs].forEach(jql => {
+    assert.ok(jql.includes(clause));
+    assert.equal(jql.includes('issuelinks'), false);
+  });
+  assert.equal(subs.includes('DURING'), false);
+  const types = ['Knox Approval', 'Customer Success', '3PD Project', 'Operations'];
+  const kept = types.map((name, index) => issue(`LC-${index + 1}`, {
+    from: 'Request',
+    to: 'To do',
+    at: '2026-11-10T18:10:00.000-0300',
+    issuetype: { name }
+  }));
+  const other = issue('LC-9', {
+    from: 'Request',
+    to: 'To do',
+    at: '2026-11-10T18:15:00.000-0300',
+    issuetype: { name: 'Bug' }
+  });
+  other.fields.issuelinks = [{ outwardIssue: { fields: { issuetype: { name: 'Knox Approval' } } } }];
+  const built = jira.buildRows(kept.concat(other), FILTERS);
+  assert.deepEqual(built.rows.map(row => row.key), ['LC-1', 'LC-2', 'LC-3', 'LC-4']);
+  const subsKept = types.map((name, index) => subsIssue(`LC-${index + 1}`, {
+    subsidiary: 'Chile',
+    created: '2026-11-10T18:10:00.000-0300',
+    issuetype: { name },
+    histories: [{ at: '2026-11-10T18:20:00.000-0300', from: 'New', to: 'Request' }]
+  }));
+  const foreign = subsIssue('LC-9', {
+    subsidiary: 'Chile',
+    created: '2026-11-10T18:12:00.000-0300',
+    issuetype: { name: 'Task' },
+    histories: [{ at: '2026-11-10T18:20:00.000-0300', from: 'New', to: 'Request' }]
+  });
+  foreign.fields.issuelinks = [{ inwardIssue: { fields: { issuetype: { name: 'Operations' } } } }];
+  const report = jira.subsReport(subsKept.concat(foreign), { timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
+  assert.equal(report.subs.find(sub => sub.code === 'SECH').tickets, 4);
 }
 
 function testWindowsAndMoves() {
@@ -486,11 +537,11 @@ function testWindowsAndMoves() {
   assert.equal(withSub.rows[0].payload.statusChanges[0].subsidiary, 'Brasil');
   assert.equal(withSub.rows[0].promotion, 'Rewards Boost');
   assert.equal(withSub.rows[0].payload.statusChanges[0].promotion, 'Rewards Boost');
-  owned.fields.issuetype = { name: 'Bug' };
+  owned.fields.issuetype = { name: 'Customer Success' };
   owned.fields.issuelinks = [{ outwardIssue: { fields: { issuetype: { name: 'Epic' } } } }];
   const keptParent = jira.buildRows([owned], { ...FILTERS, subsidiaryField: 'customfield_10234' });
   assert.equal(keptParent.rows[0].promotion, 'Rewards Boost');
-  assert.equal(keptParent.rows[0].issueType, 'Bug');
+  assert.equal(keptParent.rows[0].issueType, 'Customer Success');
   const emptyType = issue('LC-71', {
     from: 'Request',
     to: 'To do',
@@ -499,12 +550,12 @@ function testWindowsAndMoves() {
     summary: 'Sem valor'
   });
   emptyType.fields.customfield_25803 = { value: '', child: { value: 'Creation' } };
-  emptyType.fields.issuetype = { name: 'Service Request' };
+  emptyType.fields.issuetype = { name: 'Operations' };
   emptyType.fields.issuelinks = [{ inwardIssue: { fields: { issuetype: { name: 'Epic' } } } }];
   const fellBack = jira.buildRows([emptyType], FILTERS);
-  assert.equal(fellBack.rows[0].promotion, 'Service Request');
-  assert.equal(fellBack.rows[0].issueType, 'Service Request');
-  assert.equal(fellBack.rows[0].payload.statusChanges[0].issueType, 'Service Request');
+  assert.equal(fellBack.rows[0].promotion, 'Operations');
+  assert.equal(fellBack.rows[0].issueType, 'Operations');
+  assert.equal(fellBack.rows[0].payload.statusChanges[0].issueType, 'Operations');
   assert.equal(JSON.stringify(fellBack).includes('Epic'), false);
   const missingType = issue('LC-72', {
     from: 'Request',
@@ -513,10 +564,10 @@ function testWindowsAndMoves() {
     updated: '2026-11-10T18:25:00.000-0300',
     summary: 'Sem campo'
   });
+  delete missingType.fields.issuetype;
   missingType.fields.issuelinks = [{ type: { name: 'Blocks' }, outwardIssue: { fields: { issuetype: { name: 'Story' } } } }];
   const noType = jira.buildRows([missingType], FILTERS);
-  assert.equal(noType.rows[0].promotion, '');
-  assert.equal(noType.rows[0].issueType, '');
+  assert.equal(noType.rows.length, 0);
   assert.equal(withSub.rows[0].configurationType.value, 'Rewards Boost');
   assert.equal(withSub.rows[0].configurationType.child.value, 'Publish');
   assert.equal(withSub.rows[0].payload.fields.configurationType.value, 'Rewards Boost');
@@ -1354,7 +1405,7 @@ async function testDayByDay() {
           updated: `${day}T18:30:00.000-0300`,
           customfield_10234: { value: 'Chile' },
           customfield_25803: { value: 'BOGO' },
-          issuetype: { name: 'Service Request' }
+          issuetype: { name: 'Knox Approval' }
         }
       }));
       return { ok: true, status: 200, text: async () => JSON.stringify({ total: issues.length, issues }) };
@@ -1543,7 +1594,7 @@ async function testClarificationSearch() {
     }
     if (href.endsWith('/rest/api/2/search') && options.method === 'POST') {
       const body = JSON.parse(options.body);
-      assert.deepEqual(body.fields, ['summary', 'status']);
+      assert.deepEqual(body.fields, ['summary', 'status', 'issuetype']);
       assert.equal(body.jql.includes('status WAS "Clarification" DURING'), true);
       assert.equal(body.jql.includes('status changed BY "Ada" DURING'), false);
       assert.equal(/status changed BY ".+" DURING/.test(body.jql), false);
@@ -1555,7 +1606,7 @@ async function testClarificationSearch() {
           total: keys.length,
           issues: keys.map(key => ({
             key,
-            fields: { summary: `Portal ${token}`, status: { name: statusName[key] } }
+            fields: { summary: `Portal ${token}`, status: { name: statusName[key] }, issuetype: { name: 'Knox Approval' } }
           }))
         })
       };
@@ -1624,7 +1675,8 @@ function subsIssue(key, extra) {
       summary: key,
       status: { name: extra.status || 'To Do' },
       created: extra.created,
-      COE_subsidiaries: extra.subsidiary
+      COE_subsidiaries: extra.subsidiary,
+      issuetype: extra.issuetype || { name: 'Knox Approval' }
     },
     changelog: {
       histories: (extra.histories || []).map(item => ({
@@ -1653,7 +1705,7 @@ async function testSubsReport() {
   assert.ok(whole.includes('(project = LC AND created >= "2026/12/31 00:00" AND created < "2027/01/01 00:00")'));
   assert.equal(whole.includes('19:00'), false);
   jira.assertSubsInput({ allDay: true, days: ['2026-11-10'] });
-  assert.deepEqual(jira.SUBS_FIELDS, ['summary', 'status', 'created']);
+  assert.deepEqual(jira.SUBS_FIELDS, ['summary', 'status', 'created', 'issuetype']);
   jira.assertSubsInput({ timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
   assert.throws(() => jira.assertSubsInput({ timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-10'] }), /depois do inicial/);
 
@@ -1879,7 +1931,8 @@ async function testSubsSearch() {
               summary: `Portal ${token}`,
               status: { name: 'To Do' },
               created: '2026-11-10T18:10:00.000-0300',
-              customfield_10234: { value: 'Chile' }
+              customfield_10234: { value: 'Chile' },
+              issuetype: { name: 'Knox Approval' }
             }
           }]
         })
@@ -2508,6 +2561,7 @@ function testOvertimeShiftCounts() {
 async function main() {
   await testJql();
   testEmptyUserSearch();
+  testIssueTypeFilter();
   await testWindowsAndMoves();
   await testPaging();
   await testHttp();

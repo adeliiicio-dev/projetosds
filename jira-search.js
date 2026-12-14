@@ -3,7 +3,8 @@
 const JIRA_PAGE_SIZE = 50;
 const JIRA_MAX_ISSUES = 1000;
 const JIRA_FIELDS = ['summary', 'status', 'assignee', 'updated', 'issuetype'];
-const CLARIFICATION_FIELDS = ['summary', 'status'];
+const CLARIFICATION_FIELDS = ['summary', 'status', 'issuetype'];
+const TRIAGE_ISSUE_TYPES = ['Knox Approval', 'Customer Success', '3PD Project', 'Operations'];
 const COE_SUBSIDIARIES_NAME = 'COE_subsidiaries';
 const PROMOTION_FIELD_ID = 'customfield_25803';
 const JIRA_TZ = 'America/Sao_Paulo';
@@ -98,18 +99,28 @@ function triagemWindows(clean) {
   }));
 }
 
+function issueTypeJql() {
+  return `issuetype in (${TRIAGE_ISSUE_TYPES.map(name => jqlQuote(name)).join(', ')})`;
+}
+
+function allowedIssueType(issue) {
+  const fields = issue && issue.fields ? issue.fields : {};
+  return TRIAGE_ISSUE_TYPES.includes(issueTypeName(fields.issuetype));
+}
+
 function buildSearchJql(filters) {
   const clean = assertSearchInput(filters);
   const users = searchUsers(clean.user);
   const windows = triagemWindows(clean);
+  const types = issueTypeJql();
   if (!users.length) {
     const when = windows.map(bounds => `status changed DURING (${bounds.start}, ${bounds.stop})`).join(' OR ');
-    return `(${triagemScope(filters && filters.subsidiaryField)} AND (${when})) ORDER BY updated DESC`;
+    return `(${triagemScope(filters && filters.subsidiaryField)} AND (${when}) AND ${types}) ORDER BY updated DESC`;
   }
   const when = windows.flatMap(bounds => (
     users.map(user => `status changed BY ${jqlQuote(user)} DURING (${bounds.start}, ${bounds.stop})`)
   )).join(' OR ');
-  return `(${when}) ORDER BY updated DESC`;
+  return `((${when}) AND ${types}) ORDER BY updated DESC`;
 }
 
 function buildClarificationJql(filters) {
@@ -118,9 +129,10 @@ function buildClarificationJql(filters) {
   const during = triagemWindows(clean).map(bounds => (
     `status WAS ${jqlQuote('Clarification')} DURING (${bounds.start}, ${bounds.stop})`
   )).join(' OR ');
-  if (!users.length) return `(${triagemScope(filters && filters.subsidiaryField)} AND (${during})) ORDER BY updated DESC`;
+  const types = issueTypeJql();
+  if (!users.length) return `(${triagemScope(filters && filters.subsidiaryField)} AND (${during}) AND ${types}) ORDER BY updated DESC`;
   const byUser = users.map(user => `status changed BY ${jqlQuote(user)} TO ${jqlQuote('Clarification')}`).join(' OR ');
-  return `((${during}) AND (${byUser})) ORDER BY updated DESC`;
+  return `((${during}) AND (${byUser}) AND ${types}) ORDER BY updated DESC`;
 }
 
 function foldStatus(value) {
@@ -718,6 +730,10 @@ function buildRows(issues, filters) {
   const rows = [];
   let dropped = 0;
   issues.forEach(issue => {
+    if (!allowedIssueType(issue)) {
+      dropped += 1;
+      return;
+    }
     const row = toRow(issue, windows, filters.user, filters.subsidiaryField, filters.token);
     if (!row.inWindow) {
       dropped += 1;
@@ -845,6 +861,7 @@ function clarificationGroups(issues, filters) {
   const left = [];
   const still = [];
   (Array.isArray(issues) ? issues : []).forEach(issue => {
+    if (!allowedIssueType(issue)) return;
     const fields = issue && issue.fields || {};
     const history = statusHistory(issue).slice().sort((a, b) => {
       const leftAt = Date.parse(a.at);
@@ -916,7 +933,7 @@ function clarificationGroups(issues, filters) {
 }
 
 const SUBS_PROJECT_KEY = 'LC';
-const SUBS_FIELDS = ['summary', 'status', 'created'];
+const SUBS_FIELDS = ['summary', 'status', 'created', 'issuetype'];
 const SUBS_AFTER_MINUTE = 18 * 60;
 const SUBS_BLOCKS = [
   { code: 'SAMCOL', name: 'Colombia', keys: ['colombia', 'samcol'] },
@@ -976,8 +993,8 @@ function buildSubsJql(filters) {
   const clauses = clean.days.flatMap(day => {
     const bounds = subsBounds(day, clean);
     return [
-      `(${project} AND created >= ${bounds.start} AND created < ${bounds.stop})`,
-      `(${project} AND status changed AFTER ${bounds.start} BEFORE ${bounds.stop})`
+      `((${project} AND created >= ${bounds.start} AND created < ${bounds.stop}) AND ${issueTypeJql()})`,
+      `((${project} AND status changed AFTER ${bounds.start} BEFORE ${bounds.stop}) AND ${issueTypeJql()})`
     ];
   });
   return `${clauses.join(' OR ')} ORDER BY updated DESC`;
@@ -1143,6 +1160,7 @@ function subsReport(issues, filters, options = {}) {
   }));
   const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
   (Array.isArray(issues) ? issues : []).forEach(issue => {
+    if (!allowedIssueType(issue)) return;
     const fields = issue && issue.fields ? issue.fields : {};
     const blocks = subsForText(readSubsidiary(fields, fieldId));
     if (!blocks.length) return;
