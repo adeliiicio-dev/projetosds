@@ -845,7 +845,6 @@ function jrReadFilters() {
   const timeFrom = document.getElementById('jrFrom').value.slice(0, 5);
   const timeTo = document.getElementById('jrTo').value.slice(0, 5);
   const days = [...jrState.days];
-  if (!user) return { error: 'Informe o nome do usuário.' };
   if (!allDay && (!timeFrom || !timeTo || timeFrom >= timeTo)) {
     return {
       error: timeFrom && timeTo && timeFrom >= timeTo

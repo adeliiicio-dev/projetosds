@@ -604,7 +604,7 @@ async function runSearch(input, fetchImpl = global.fetch, filePath = METRICS_FIL
   for (let index = 0; index < split.pending.length; index += 1) {
     if (index > 0) await new Promise(resolve => setTimeout(resolve, DAY_PAUSE_MS));
     const day = split.pending[index];
-    const jql = jira.buildSearchJql({ ...filters, days: [day] });
+    const jql = jira.buildSearchJql({ ...filters, days: [day], subsidiaryField });
     jqls.push(jql);
     const collected = await jira.collectIssues(body => jiraPost(config, body, fetchImpl), jql, fields);
     if (collected.truncated) truncated = true;
@@ -638,13 +638,18 @@ async function runSearch(input, fetchImpl = global.fetch, filePath = METRICS_FIL
 async function runClarification(input, fetchImpl = global.fetch) {
   const filters = jira.assertSearchInput(input);
   const config = jiraConfig();
+  let subsidiaryField = '';
+  if (!filters.user) {
+    const catalog = await loadFieldCatalog(config, fetchImpl);
+    subsidiaryField = jira.subsidiaryFieldId(catalog);
+  }
   const seen = new Map();
   const jqls = [];
   let truncated = false;
   for (let index = 0; index < filters.days.length; index += 1) {
     if (index > 0) await new Promise(resolve => setTimeout(resolve, DAY_PAUSE_MS));
     const day = filters.days[index];
-    const jql = jira.buildClarificationJql({ ...filters, days: [day] });
+    const jql = jira.buildClarificationJql({ ...filters, days: [day], subsidiaryField });
     jqls.push(jql);
     const collected = await jira.collectIssues(
       body => jiraPost(config, body, fetchImpl),

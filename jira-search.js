@@ -48,11 +48,11 @@ function jiraStamp(day, time) {
 function assertSearchInput(input) {
   if (!input || typeof input !== 'object') fail(400, 'Filtros inválidos.');
   const user = String(input.user || '').trim();
+  const names = searchUsers(user);
   const allDay = input.allDay === true;
   const timeFrom = String(input.timeFrom || '').trim().slice(0, 5);
   const timeTo = String(input.timeTo || '').trim().slice(0, 5);
   const days = Array.isArray(input.days) ? input.days.map(day => String(day || '').trim()) : [];
-  if (!user || !searchUsers(user).length) fail(400, 'Informe o nome do usuário.');
   if (user.length > 500 || /[\u0000-\u001f]/.test(user)) fail(400, 'Nome de usuário inválido.');
   if (!allDay) {
     if (!isTime(timeFrom) || !isTime(timeTo)) fail(400, 'Informe a faixa de horário.');
@@ -62,7 +62,7 @@ function assertSearchInput(input) {
   if (!uniqueDays.length) fail(400, 'Escolha ao menos um dia.');
   if (uniqueDays.length > 31 || uniqueDays.some(day => !isIsoDate(day))) fail(400, 'Dia inválido.');
   return {
-    user,
+    user: names.length ? user : '',
     timeFrom: allDay ? '00:00' : timeFrom,
     timeTo: allDay ? '24:00' : timeTo,
     days: uniqueDays,
@@ -74,27 +74,51 @@ function searchUsers(user) {
   return String(user || '').split(',').map(name => name.trim()).filter(Boolean);
 }
 
+function triagemSubClause(fieldId) {
+  const field = browseField(fieldId);
+  const values = [];
+  SUBS_BLOCKS.forEach(block => {
+    const options = field === 'cf[19176]' && block.code === 'SAMCOL' ? [block.name] : [block.name, block.code];
+    options.forEach(value => {
+      if (!values.includes(value)) values.push(value);
+    });
+  });
+  return `(${values.map(value => `${field} = ${jqlQuote(value)}`).join(' OR ')})`;
+}
+
+function triagemScope(fieldId) {
+  return `project = ${SUBS_PROJECT_KEY} AND ${triagemSubClause(fieldId)}`;
+}
+
+function triagemWindows(clean) {
+  const end = minuteBefore(clean.timeTo);
+  return clean.days.map(day => ({
+    start: jqlQuote(jiraStamp(day, clean.timeFrom)),
+    stop: jqlQuote(jiraStamp(day, end))
+  }));
+}
+
 function buildSearchJql(filters) {
   const clean = assertSearchInput(filters);
   const users = searchUsers(clean.user);
-  const end = minuteBefore(clean.timeTo);
-  const when = clean.days.flatMap(day => {
-    const start = jqlQuote(jiraStamp(day, clean.timeFrom));
-    const stop = jqlQuote(jiraStamp(day, end));
-    return users.map(user => `status changed BY ${jqlQuote(user)} DURING (${start}, ${stop})`);
-  }).join(' OR ');
+  const windows = triagemWindows(clean);
+  if (!users.length) {
+    const when = windows.map(bounds => `status changed DURING (${bounds.start}, ${bounds.stop})`).join(' OR ');
+    return `(${triagemScope(filters && filters.subsidiaryField)} AND (${when})) ORDER BY updated DESC`;
+  }
+  const when = windows.flatMap(bounds => (
+    users.map(user => `status changed BY ${jqlQuote(user)} DURING (${bounds.start}, ${bounds.stop})`)
+  )).join(' OR ');
   return `(${when}) ORDER BY updated DESC`;
 }
 
 function buildClarificationJql(filters) {
   const clean = assertSearchInput(filters);
   const users = searchUsers(clean.user);
-  const end = minuteBefore(clean.timeTo);
-  const during = clean.days.map(day => {
-    const start = jqlQuote(jiraStamp(day, clean.timeFrom));
-    const stop = jqlQuote(jiraStamp(day, end));
-    return `status WAS ${jqlQuote('Clarification')} DURING (${start}, ${stop})`;
-  }).join(' OR ');
+  const during = triagemWindows(clean).map(bounds => (
+    `status WAS ${jqlQuote('Clarification')} DURING (${bounds.start}, ${bounds.stop})`
+  )).join(' OR ');
+  if (!users.length) return `(${triagemScope(filters && filters.subsidiaryField)} AND (${during})) ORDER BY updated DESC`;
   const byUser = users.map(user => `status changed BY ${jqlQuote(user)} TO ${jqlQuote('Clarification')}`).join(' OR ');
   return `((${during}) AND (${byUser})) ORDER BY updated DESC`;
 }
@@ -639,7 +663,7 @@ function toRow(issue, windows, user, fieldId, token) {
       ...move,
       parts,
       inWindow: !!parts,
-      byUser: authorMatches(user, move.author)
+      byUser: searchUsers(user).length ? authorMatches(user, move.author) : true
     };
   });
   const statusMoves = history.filter(move => (
@@ -832,7 +856,7 @@ function clarificationGroups(issues, filters) {
     let open = null;
     history.forEach(move => {
       if (isClarificationName(move.to)) {
-        if (!open) open = { at: move.at, byUser: authorMatches(clean.user, move.author) };
+        if (!open) open = { at: move.at, byUser: searchUsers(clean.user).length ? authorMatches(clean.user, move.author) : true };
         return;
       }
       if (open && foldStatus(move.to)) {

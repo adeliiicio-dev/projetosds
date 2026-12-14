@@ -76,7 +76,7 @@ async function testJql() {
   assert.equal(clarification.includes('status changed BY "Bruno Costa" DURING'), false);
   assert.equal((clarification.match(/status changed BY/g) || []).length, 2);
   assert.deepEqual(jira.CLARIFICATION_FIELDS, ['summary', 'status']);
-  assert.throws(() => jira.assertSearchInput({ user: ' , ', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }), /usuário/);
+  assert.equal(jira.assertSearchInput({ user: ' , ', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }).user, '');
   assert.throws(() => jira.assertSearchInput({ user: 'Ada', timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-10'] }), /depois do inicial/);
   const whole = jira.assertSearchInput({ allDay: true, user: 'Ada', timeFrom: '19:00', timeTo: '18:00', days: ['2026-11-30'] });
   assert.equal(whole.timeFrom, '00:00');
@@ -99,7 +99,63 @@ async function testJql() {
   assert.throws(() => jira.assertSearchInput({ user: 'Ada\nSilva', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }), /inválido/);
 }
 
-async function testWindowsAndMoves() {
+async function testEmptyUserSearch() {
+  const jql = jira.buildSearchJql({
+    user: '',
+    timeFrom: '18:00',
+    timeTo: '19:00',
+    days: ['2026-11-10'],
+    subsidiaryField: 'customfield_19176'
+  });
+  assert.equal(jql.includes('status changed BY'), false);
+  assert.ok(jql.includes('project = LC'));
+  assert.ok(jql.includes('cf[19176] = "Colombia"'));
+  assert.equal(jql.includes('SAMCOL'), false);
+  assert.ok(jql.includes('cf[19176] = "Chile"'));
+  assert.ok(jql.includes('cf[19176] = "SECH"'));
+  assert.ok(jql.includes('cf[19176] = "Mexico"'));
+  assert.ok(jql.includes('cf[19176] = "SEM"'));
+  assert.ok(jql.includes('cf[19176] = "Peru"'));
+  assert.ok(jql.includes('cf[19176] = "SEPR"'));
+  assert.ok(jql.includes('status changed DURING ("2026/11/10 18:00", "2026/11/10 18:59")'));
+  const otherField = jira.buildSearchJql({
+    user: ' ',
+    timeFrom: '18:00',
+    timeTo: '19:00',
+    days: ['2026-11-10'],
+    subsidiaryField: 'customfield_10234'
+  });
+  assert.ok(otherField.includes('cf[10234] = "Colombia"'));
+  assert.ok(otherField.includes('cf[10234] = "SAMCOL"'));
+  const filled = jira.buildSearchJql({
+    user: 'Ada',
+    timeFrom: '18:00',
+    timeTo: '19:00',
+    days: ['2026-11-10'],
+    subsidiaryField: 'customfield_19176'
+  });
+  assert.ok(filled.includes('status changed BY "Ada" DURING ("2026/11/10 18:00", "2026/11/10 18:59")'));
+  assert.equal(filled.includes('project = LC'), false);
+  assert.equal(filled.includes('cf[19176]'), false);
+  const subs = jira.buildSubsJql({ timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
+  assert.equal(subs.includes('DURING'), false);
+  const built = jira.buildRows([
+    issue('LC-1', { from: 'Request', to: 'To do', at: '2026-11-10T18:10:00.000-0300', author: 'Bruno Costa' }),
+    issue('LC-2', { from: 'Request', to: 'Clarification', at: '2026-11-10T18:20:00.000-0300', author: 'Carla Mendes' }),
+    issue('LC-3', { from: 'Request', to: 'Done', at: '2026-11-10T18:30:00.000-0300', author: 'Bruno Costa' }),
+    issue('LC-4', { from: 'Request', to: 'To do', at: '2026-11-10T17:40:00.000-0300', author: 'Bruno Costa' })
+  ], { user: '', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] });
+  assert.deepEqual(built.rows.map(row => row.key), ['LC-1', 'LC-2']);
+  const counts = jira.countMoves(built.rows);
+  assert.equal(counts.todo, 1);
+  assert.equal(counts.clarification, 1);
+  const named = jira.buildRows([
+    issue('LC-1', { from: 'Request', to: 'To do', at: '2026-11-10T18:10:00.000-0300', author: 'Bruno Costa' })
+  ], FILTERS);
+  assert.equal(named.rows.length, 0);
+}
+
+function testWindowsAndMoves() {
   const inside = jira.zonedParts('2026-11-10T21:30:00.000Z');
   assert.equal(inside.date, '2026-11-10');
   assert.equal(inside.minutes, 18 * 60 + 30);
@@ -758,10 +814,18 @@ async function testHttp() {
   };
   const { app, port } = await listen(server.createHandler({ fetchImpl, metricsPath: EMPTY_METRICS }));
   try {
-    const missing = await requestOnce(port, 'POST', '/api/jira/search', JSON.stringify({ user: '', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }));
-    assert.equal(missing.status, 400);
-    assert.match(missing.body, /usuário/);
-    assert.equal(missing.body.includes(token), false);
+    const missingDays = await requestOnce(port, 'POST', '/api/jira/search', JSON.stringify({ user: '', timeFrom: '18:00', timeTo: '19:00', days: [] }));
+    assert.equal(missingDays.status, 400);
+    assert.equal(missingDays.body.includes(token), false);
+    const openUser = await requestOnce(port, 'POST', '/api/jira/search', JSON.stringify({ user: '', timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] }));
+    assert.equal(openUser.status, 200);
+    const openData = JSON.parse(openUser.body);
+    assert.equal(openData.jql.includes('status changed BY'), false);
+    assert.ok(openData.jql.includes('project = LC'));
+    assert.ok(openData.jql.includes('cf[10234] = "Colombia"'));
+    assert.ok(openData.jql.includes('cf[10234] = "SAMCOL"'));
+    assert.ok(openData.jql.includes('status changed DURING ("2026/11/10 18:00", "2026/11/10 18:59")'));
+    calls.length = 0;
 
     const ok = await requestOnce(port, 'POST', '/api/jira/search', JSON.stringify(FILTERS));
     assert.equal(ok.status, 200);
@@ -2439,6 +2503,7 @@ function testOvertimeShiftCounts() {
 
 async function main() {
   await testJql();
+  testEmptyUserSearch();
   await testWindowsAndMoves();
   await testPaging();
   await testHttp();
