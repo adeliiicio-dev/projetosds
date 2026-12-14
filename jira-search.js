@@ -1202,19 +1202,27 @@ function recordSubsMoves(bucket, stays, kind, promotion, ticket) {
 }
 
 function subsDetail(moves, bands, creations) {
-  const weekdays = SUBS_DAY_LABELS.map(label => ({ label, todo: [], clarification: [] }));
+  const weekdays = SUBS_DAY_LABELS.map(label => ({ label, tickets: [], todo: [], clarification: [] }));
   const hours = (bands || []).map(band => ({ label: band.label, tickets: [] }));
+  const seen = new Set();
   const todo = [];
   const clarification = [];
   const promotions = new Map();
   (creations || []).forEach(item => {
+    const key = item.ticket && item.ticket.key;
+    if (key && seen.has(key)) return;
+    if (key) seen.add(key);
     const band = (bands || []).findIndex(entry => item.minutes >= entry.from && item.minutes < entry.to);
-    if (band >= 0) hours[band].tickets.push(item.ticket);
+    if (band < 0) return;
+    hours[band].tickets.push(item.ticket);
+    const day = weekdayIndex(item.date);
+    if (day < 0 || day >= weekdays.length) return;
+    weekdays[day].tickets.push(item.ticket);
+    if (item.todo) weekdays[day].todo.push(item.ticket);
+    if (item.clarification) weekdays[day].clarification.push(item.ticket);
   });
   (moves || []).forEach(move => {
     const ticket = move.ticket;
-    const day = weekdayIndex(move.date);
-    if (day >= 0 && day < weekdays.length) weekdays[day][move.kind === 'clarification' ? 'clarification' : 'todo'].push(ticket);
     (move.kind === 'clarification' ? clarification : todo).push(ticket);
     const name = move.promotion || '(vazio)';
     if (!promotions.has(name)) promotions.set(name, []);
@@ -1223,9 +1231,9 @@ function subsDetail(moves, bands, creations) {
   return {
     weekdays: weekdays.map(day => ({
       label: day.label,
+      tickets: day.tickets,
       todo: day.todo,
-      clarification: day.clarification,
-      total: day.todo.concat(day.clarification)
+      clarification: day.clarification
     })),
     hours,
     moves: [
@@ -1276,7 +1284,15 @@ function subsReport(issues, filters, options = {}) {
       if (selectedDay) {
         recordSubsMoves(bucket, todos, 'todo', promotion, ticket);
         recordSubsMoves(bucket, clarifications, 'clarification', promotion, ticket);
-        bucket.creations.push({ minutes: createdParts.minutes, ticket });
+        if (windowHit(createdParts, windows)) {
+          bucket.creations.push({
+            minutes: createdParts.minutes,
+            date: createdParts.date,
+            ticket,
+            todo: todos.length > 0,
+            clarification: clarifications.length > 0
+          });
+        }
         return;
       }
       todos.forEach(todo => {

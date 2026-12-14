@@ -1737,31 +1737,32 @@ function jsDetailTable(caption, head, body, totalLabel, totalCount, totalTickets
 
 function jsWeekdayDetail(sub, detail) {
   const days = detail.weekdays || [];
-  const body = days.map(day => {
-    const prefix = `${sub.name} · ${day.label}`;
+  const quantityBody = days.map(day => {
+    const tickets = day.tickets || [];
+    return `<tr><th>${jrEsc(day.label)}</th><td class="num">${jsQty(tickets.length, tickets, `${sub.name} · ${day.label}`)}</td></tr>`;
+  }).join('');
+  const created = days.flatMap(day => day.tickets || []);
+  const splitBody = days.map(day => {
     const todo = day.todo || [];
     const clarification = day.clarification || [];
-    const total = day.total || [];
     return `<tr>
       <th>${jrEsc(day.label)}</th>
-      <td class="num">${jsQty(todo.length, todo, `${prefix} · To do`)}</td>
-      <td class="num">${jsQty(clarification.length, clarification, `${prefix} · Clarification`)}</td>
-      <td class="num">${jsQty(total.length, total, `${prefix} · Mudanças`)}</td>
+      <td class="num">${jsQty(todo.length, todo, `${sub.name} · ${day.label} · To do`)}</td>
+      <td class="num">${jsQty(clarification.length, clarification, `${sub.name} · ${day.label} · Clarification`)}</td>
     </tr>`;
   }).join('');
   const todo = days.flatMap(day => day.todo || []);
   const clarification = days.flatMap(day => day.clarification || []);
-  const total = days.flatMap(day => day.total || []);
-  return `<div class="table-wrap rp-fit"><table class="table table-sm table-dark table-bordered mb-0 rp-table">
-    <thead><tr><th>Dia</th><th>To do</th><th>Clarification</th><th>Mudanças</th></tr></thead>
-    <tbody>${body}</tbody>
-    <tfoot><tr>
-      <th>Total</th>
-      <th class="num">${jsQty(todo.length, todo, `${sub.name} · To do`)}</th>
-      <th class="num">${jsQty(clarification.length, clarification, `${sub.name} · Clarification`)}</th>
-      <th class="num">${jsQty(total.length, total, `${sub.name} · Mudanças`)}</th>
-    </tr></tfoot>
-  </table></div>`;
+  return `${jsDetailTable('Dia', 'Quantidade', quantityBody, 'Total', created.length, created, `${sub.name} · Dias`)}
+    <div class="mt-3"><div class="table-wrap rp-fit"><table class="table table-sm table-dark table-bordered mb-0 rp-table">
+      <thead><tr><th>Dia</th><th>To do</th><th>Clarification</th></tr></thead>
+      <tbody>${splitBody}</tbody>
+      <tfoot><tr>
+        <th>Total</th>
+        <th class="num">${jsQty(todo.length, todo, `${sub.name} · To do`)}</th>
+        <th class="num">${jsQty(clarification.length, clarification, `${sub.name} · Clarification`)}</th>
+      </tr></tfoot>
+    </table></div></div>`;
 }
 
 function jsHourDetail(sub, detail) {
@@ -1771,7 +1772,7 @@ function jsHourDetail(sub, detail) {
     return `<tr><th>${jrEsc(band.label)}</th><td class="num">${jsQty(tickets.length, tickets, `${sub.name} · ${band.label}`)}</td></tr>`;
   }).join('');
   const all = hours.flatMap(band => band.tickets || []);
-  return jsDetailTable('Hora', 'Mudanças', body, 'Total', all.length, all, `${sub.name} · Horas`);
+  return jsDetailTable('Hora', 'Quantidade', body, 'Total', all.length, all, `${sub.name} · Horas`);
 }
 
 function jsMoveDetail(sub, detail) {

@@ -1940,7 +1940,7 @@ function testSubsClarificationColumn() {
   const ter = chile.detail.weekdays.find(day => day.label === 'Ter');
   assert.equal(ter.todo.length, 1);
   assert.equal(ter.clarification.length, 1);
-  assert.equal(ter.total.length, 2);
+  assert.deepEqual(ter.tickets.map(item => item.key), ['LC-1', 'LC-2']);
   assert.equal(chile.detail.hours.length, 1);
   assert.equal(chile.detail.hours[0].label, '18h\u201319h');
   assert.deepEqual(chile.detail.hours[0].tickets.map(item => item.key), ['LC-1', 'LC-2']);
@@ -2007,7 +2007,7 @@ function testSubsDetailSkipsOtherDay() {
     })
   ], filters);
   const chile = report.subs.find(sub => sub.code === 'SECH');
-  const weekdayKeys = chile.detail.weekdays.flatMap(day => day.todo.concat(day.clarification, day.total).map(item => item.key));
+  const weekdayKeys = chile.detail.weekdays.flatMap(day => (day.tickets || []).map(item => item.key));
   const hourKeys = chile.detail.hours.flatMap(band => band.tickets.map(item => item.key));
   const moveKeys = chile.detail.moves.flatMap(row => row.tickets.map(item => item.key));
   const promotionKeys = chile.detail.promotions.flatMap(row => row.tickets.map(item => item.key));
@@ -2020,6 +2020,48 @@ function testSubsDetailSkipsOtherDay() {
   assert.equal(moveKeys.includes('LC-80'), true);
   assert.equal(promotionKeys.includes('LC-80'), true);
   assert.equal(chile.previousTodo, 0);
+  assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
+}
+
+function testSubsWeekdayHourMatch() {
+  const filters = { timeFrom: '13:00', timeTo: '15:00', days: ['2026-11-10'] };
+  const repeated = subsIssue('LC-90', {
+    subsidiary: 'Chile',
+    created: '2026-11-10T16:39:00.000Z',
+    histories: [
+      { at: '2026-11-10T16:50:00.000Z', from: 'Request', to: 'To do' },
+      { at: '2026-11-10T16:55:00.000Z', from: 'To do', to: 'Request' },
+      { at: '2026-11-10T17:05:00.000Z', from: 'Request', to: 'To do' }
+    ]
+  });
+  const report = jira.subsReport([
+    repeated,
+    repeated,
+    subsIssue('LC-91', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T17:10:00.000Z',
+      histories: [
+        { at: '2026-11-10T17:20:00.000Z', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-92', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T15:00:00.000Z',
+      histories: [
+        { at: '2026-11-10T16:20:00.000Z', from: 'Request', to: 'To do' }
+      ]
+    })
+  ], filters);
+  const chile = report.subs.find(sub => sub.code === 'SECH');
+  const weekdayTickets = chile.detail.weekdays.flatMap(day => day.tickets);
+  const hourTickets = chile.detail.hours.flatMap(band => band.tickets);
+  assert.equal(weekdayTickets.length, hourTickets.length);
+  assert.deepEqual(weekdayTickets.map(item => item.key), ['LC-90', 'LC-91']);
+  assert.deepEqual(hourTickets.map(item => item.key), ['LC-90', 'LC-91']);
+  const ter = chile.detail.weekdays.find(day => day.label === 'Ter');
+  assert.deepEqual(ter.todo.map(item => item.key), ['LC-90']);
+  assert.deepEqual(ter.clarification.map(item => item.key), ['LC-91']);
+  assert.equal(chile.detail.hours.some(band => band.tickets.some(item => item.key === 'LC-92')), false);
   assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
 }
 
@@ -2729,6 +2771,7 @@ async function main() {
   testSubsClarificationColumn();
   testSubsCreationHourBand();
   testSubsDetailSkipsOtherDay();
+  testSubsWeekdayHourMatch();
   await testSubsSearch();
   testBrowseRows();
   testBrowseRedone();
