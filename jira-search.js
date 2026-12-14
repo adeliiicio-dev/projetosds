@@ -1201,18 +1201,20 @@ function recordSubsMoves(bucket, stays, kind, promotion, ticket) {
   });
 }
 
-function subsDetail(moves, bands) {
+function subsDetail(moves, bands, creations) {
   const weekdays = SUBS_DAY_LABELS.map(label => ({ label, todo: [], clarification: [] }));
   const hours = (bands || []).map(band => ({ label: band.label, tickets: [] }));
   const todo = [];
   const clarification = [];
   const promotions = new Map();
+  (creations || []).forEach(item => {
+    const band = (bands || []).findIndex(entry => item.minutes >= entry.from && item.minutes < entry.to);
+    if (band >= 0) hours[band].tickets.push(item.ticket);
+  });
   (moves || []).forEach(move => {
     const ticket = move.ticket;
     const day = weekdayIndex(move.date);
     if (day >= 0 && day < weekdays.length) weekdays[day][move.kind === 'clarification' ? 'clarification' : 'todo'].push(ticket);
-    const band = (bands || []).findIndex(item => move.minutes >= item.from && move.minutes < item.to);
-    if (band >= 0) hours[band].tickets.push(ticket);
     (move.kind === 'clarification' ? clarification : todo).push(ticket);
     const name = move.promotion || '(vazio)';
     if (!promotions.has(name)) promotions.set(name, []);
@@ -1251,6 +1253,7 @@ function subsReport(issues, filters, options = {}) {
     requestClarification: [],
     previousTodo: 0,
     moves: [],
+    creations: [],
     tickets: new Set()
   }));
   const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
@@ -1272,6 +1275,7 @@ function subsReport(issues, filters, options = {}) {
       if (!bucket) return;
       recordSubsMoves(bucket, todos, 'todo', promotion, ticket);
       recordSubsMoves(bucket, clarifications, 'clarification', promotion, ticket);
+      if (selectedDay) bucket.creations.push({ minutes: createdParts.minutes, ticket });
       if (selectedDay) return;
       todos.forEach(todo => {
         if (todo.date) bucket.previousTodo += 1;
@@ -1310,7 +1314,7 @@ function subsReport(issues, filters, options = {}) {
       newRequest: clockSummary(bucket.newRequest, 'label'),
       requestTodo: durationSummary(bucket.requestTodo),
       requestClarification: durationSummary(bucket.requestClarification),
-      detail: subsDetail(bucket.moves, bands)
+      detail: subsDetail(bucket.moves, bands, bucket.creations)
     }))
   };
 }

@@ -1943,7 +1943,7 @@ function testSubsClarificationColumn() {
   assert.equal(ter.total.length, 3);
   assert.equal(chile.detail.hours.length, 1);
   assert.equal(chile.detail.hours[0].label, '18h\u201319h');
-  assert.equal(chile.detail.hours[0].tickets.length, 3);
+  assert.deepEqual(chile.detail.hours[0].tickets.map(item => item.key), ['LC-1', 'LC-2']);
   assert.equal(chile.detail.promotions[0].label, 'Knox Approval');
   assert.equal(chile.detail.promotions[0].tickets.length, 2);
   assert.equal(chile.detail.promotions[1].label, 'BOGO');
@@ -1958,6 +1958,33 @@ function testSubsClarificationColumn() {
   assert.match(ui, /<details class="js-sub">/);
   assert.match(ui, /Tipo de movimentação/);
   assert.match(ui, /Type of promotion/);
+}
+
+function testSubsCreationHourBand() {
+  const filters = { timeFrom: '13:00', timeTo: '15:00', days: ['2026-11-10'] };
+  const report = jira.subsReport([
+    subsIssue('LC-70', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T16:39:00.000Z',
+      histories: [
+        { at: '2026-11-10T17:10:00.000Z', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-71', {
+      subsidiary: 'Chile',
+      created: '2026-11-09T16:39:00.000Z',
+      histories: [
+        { at: '2026-11-10T16:50:00.000Z', from: 'Request', to: 'To do' }
+      ]
+    })
+  ], filters);
+  const chile = report.subs.find(sub => sub.code === 'SECH');
+  const band13 = chile.detail.hours.find(band => band.label === '13h\u201314h');
+  const band14 = chile.detail.hours.find(band => band.label === '14h\u201315h');
+  assert.deepEqual(band13.tickets.map(item => item.key), ['LC-70']);
+  assert.deepEqual(band14.tickets.map(item => item.key), []);
+  assert.equal(chile.detail.hours.some(band => band.tickets.some(item => item.key === 'LC-71')), false);
+  assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
 }
 
 async function testSubsSearch() {
@@ -2664,6 +2691,7 @@ async function main() {
   await testClarificationSearch();
   await testSubsReport();
   testSubsClarificationColumn();
+  testSubsCreationHourBand();
   await testSubsSearch();
   testBrowseRows();
   testBrowseRedone();
