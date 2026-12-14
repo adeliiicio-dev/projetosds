@@ -109,14 +109,12 @@ async function testEmptyUserSearch() {
   });
   assert.equal(jql.includes('status changed BY'), false);
   assert.ok(jql.includes('project = LC'));
-  assert.ok(jql.includes('cf[19176] = "Colombia"'));
-  assert.equal(jql.includes('SAMCOL'), false);
-  assert.ok(jql.includes('cf[19176] = "Chile"'));
-  assert.ok(jql.includes('cf[19176] = "SECH"'));
-  assert.ok(jql.includes('cf[19176] = "Mexico"'));
-  assert.ok(jql.includes('cf[19176] = "SEM"'));
-  assert.ok(jql.includes('cf[19176] = "Peru"'));
-  assert.ok(jql.includes('cf[19176] = "SEPR"'));
+  ['Colombia', 'Chile', 'Mexico', 'Peru'].forEach(name => {
+    assert.ok(jql.includes(`cf[19176] = "${name}"`));
+  });
+  ['SAMCOL', 'SECH', 'SEM', 'SEPR'].forEach(code => {
+    assert.equal(jql.includes(`"${code}"`), false);
+  });
   assert.ok(jql.includes('status changed DURING ("2026/11/10 18:00", "2026/11/10 18:59")'));
   const otherField = jira.buildSearchJql({
     user: ' ',
@@ -127,6 +125,12 @@ async function testEmptyUserSearch() {
   });
   assert.ok(otherField.includes('cf[10234] = "Colombia"'));
   assert.ok(otherField.includes('cf[10234] = "SAMCOL"'));
+  assert.ok(otherField.includes('cf[10234] = "Chile"'));
+  assert.ok(otherField.includes('cf[10234] = "SECH"'));
+  assert.ok(otherField.includes('cf[10234] = "Mexico"'));
+  assert.ok(otherField.includes('cf[10234] = "SEM"'));
+  assert.ok(otherField.includes('cf[10234] = "Peru"'));
+  assert.ok(otherField.includes('cf[10234] = "SEPR"'));
   const filled = jira.buildSearchJql({
     user: 'Ada',
     timeFrom: '18:00',

@@ -78,7 +78,7 @@ function triagemSubClause(fieldId) {
   const field = browseField(fieldId);
   const values = [];
   SUBS_BLOCKS.forEach(block => {
-    const options = field === 'cf[19176]' && block.code === 'SAMCOL' ? [block.name] : [block.name, block.code];
+    const options = field === 'cf[19176]' ? [block.name] : [block.name, block.code];
     options.forEach(value => {
       if (!values.includes(value)) values.push(value);
     });
