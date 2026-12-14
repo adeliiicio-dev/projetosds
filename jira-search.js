@@ -1273,10 +1273,12 @@ function subsReport(issues, filters, options = {}) {
     blocks.forEach(block => {
       const bucket = byCode.get(block.code);
       if (!bucket) return;
-      recordSubsMoves(bucket, todos, 'todo', promotion, ticket);
-      recordSubsMoves(bucket, clarifications, 'clarification', promotion, ticket);
-      if (selectedDay) bucket.creations.push({ minutes: createdParts.minutes, ticket });
-      if (selectedDay) return;
+      if (selectedDay) {
+        recordSubsMoves(bucket, todos, 'todo', promotion, ticket);
+        recordSubsMoves(bucket, clarifications, 'clarification', promotion, ticket);
+        bucket.creations.push({ minutes: createdParts.minutes, ticket });
+        return;
+      }
       todos.forEach(todo => {
         if (todo.date) bucket.previousTodo += 1;
       });
