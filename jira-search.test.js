@@ -1669,15 +1669,17 @@ async function testClarificationSearch() {
 }
 
 function subsIssue(key, extra) {
+  const fields = {
+    summary: key,
+    status: { name: extra.status || 'To Do' },
+    created: extra.created,
+    COE_subsidiaries: extra.subsidiary,
+    issuetype: extra.issuetype || { name: 'Knox Approval' }
+  };
+  if (extra.promotion) fields[jira.PROMOTION_FIELD_ID] = { value: extra.promotion };
   return {
     key,
-    fields: {
-      summary: key,
-      status: { name: extra.status || 'To Do' },
-      created: extra.created,
-      COE_subsidiaries: extra.subsidiary,
-      issuetype: extra.issuetype || { name: 'Knox Approval' }
-    },
+    fields,
     changelog: {
       histories: (extra.histories || []).map(item => ({
         created: item.at,
@@ -1874,7 +1876,88 @@ async function testSubsReport() {
   const olderChile = older.subs.find(sub => sub.code === 'SECH');
   assert.equal(olderChile.previousTodo, 1);
   assert.equal(olderChile.requestTodo.count, 1);
+  assert.equal(olderChile.requestClarification.count, 0);
   assert.equal(olderChile.tickets, 1);
+  assert.equal(olderChile.detail.weekdays.length, 7);
+  assert.equal(olderChile.detail.moves.length, 2);
+}
+
+function testSubsClarificationColumn() {
+  const filters = { timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] };
+  const report = jira.subsReport([
+    subsIssue('LC-1', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:05:00.000-0300',
+      status: 'Clarification',
+      promotion: 'BOGO',
+      histories: [
+        { at: '2026-11-10T18:10:00.000-0300', from: 'New', to: 'Request' },
+        { at: '2026-11-10T18:30:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-2', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:00:00.000-0300',
+      histories: [
+        { at: '2026-11-10T18:20:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-3', {
+      subsidiary: 'Chile',
+      created: '2026-11-08T10:00:00.000-0300',
+      histories: [
+        { at: '2026-11-10T18:40:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-4', {
+      subsidiary: 'SAMCOL',
+      created: '2026-11-10T18:12:00.000-0300',
+      promotion: 'BOGO',
+      histories: [
+        { at: '2026-11-10T18:25:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-5', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:12:00.000-0300',
+      issuetype: { name: 'Bug' },
+      histories: [
+        { at: '2026-11-10T18:25:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    })
+  ], filters, { browse: key => `http://jira.example/browse/${key}` });
+  const chile = report.subs.find(sub => sub.code === 'SECH');
+  const colombia = report.subs.find(sub => sub.code === 'SAMCOL');
+  assert.equal(chile.requestClarification.count, 1);
+  assert.equal(chile.requestTodo.count, 1);
+  assert.equal(chile.previousTodo, 0);
+  assert.equal(chile.tickets, 2);
+  const clar = chile.detail.moves.find(row => row.label === 'Request → Clarification');
+  const todo = chile.detail.moves.find(row => row.label === 'Request → To do');
+  assert.deepEqual(clar.tickets.map(item => item.key), ['LC-1', 'LC-3']);
+  assert.equal(clar.tickets[0].url, 'http://jira.example/browse/LC-1');
+  assert.deepEqual(todo.tickets.map(item => item.key), ['LC-2']);
+  const ter = chile.detail.weekdays.find(day => day.label === 'Ter');
+  assert.equal(ter.todo.length, 1);
+  assert.equal(ter.clarification.length, 2);
+  assert.equal(ter.total.length, 3);
+  assert.equal(chile.detail.hours.length, 1);
+  assert.equal(chile.detail.hours[0].label, '18h\u201319h');
+  assert.equal(chile.detail.hours[0].tickets.length, 3);
+  assert.equal(chile.detail.promotions[0].label, 'Knox Approval');
+  assert.equal(chile.detail.promotions[0].tickets.length, 2);
+  assert.equal(chile.detail.promotions[1].label, 'BOGO');
+  assert.equal(colombia.requestClarification.count, 1);
+  assert.equal(colombia.detail.moves.find(row => row.label === 'Request → Clarification').tickets[0].key, 'LC-4');
+  assert.equal(report.subs.length, 4);
+  assert.equal(report.subs.every(sub => sub.detail.weekdays.length === 7 && sub.detail.moves.length === 2), true);
+  const ui = fs.readFileSync(path.join(__dirname, 'jira-ui.js'), 'utf8');
+  assert.match(ui, /<th>Request → Clarification<\/th>/);
+  assert.match(ui, /<th>Request → To do vindo de dias anteriores<\/th>/);
+  assert.equal(ui.includes('Request > To do anterior'), false);
+  assert.match(ui, /<details class="js-sub">/);
+  assert.match(ui, /Tipo de movimentação/);
+  assert.match(ui, /Type of promotion/);
 }
 
 async function testSubsSearch() {
@@ -1970,6 +2053,15 @@ async function testSubsSearch() {
     assert.equal(chile.created.after18, 1);
     assert.equal(chile.newRequest.average, '18h 20min');
     assert.equal(chile.requestTodo.average, '20min');
+    assert.equal(chile.requestClarification.count, 0);
+    const todoMove = chile.detail.moves.find(row => row.label === 'Request → To do');
+    assert.deepEqual(todoMove.tickets.map(item => item.key), ['LC-31']);
+    assert.equal(todoMove.tickets[0].url, 'http://jira.example/jira/browse/LC-31');
+    assert.equal(chile.detail.weekdays.find(day => day.label === 'Ter').todo.length, 1);
+    assert.equal(chile.detail.hours.find(band => band.label === '18h\u201319h').tickets.length, 1);
+    assert.equal(oneData.subs.length, 4);
+    assert.equal(oneData.subs.every(sub => sub.detail.weekdays.length === 7), true);
+    assert.ok(JSON.parse(posts[0].body).fields.includes('customfield_25803'));
     assert.equal(oneData.subs.find(sub => sub.code === 'SEPR').created.count, 0);
 
     calls.length = 0;
@@ -2571,6 +2663,7 @@ async function main() {
   await testClarificationGroups();
   await testClarificationSearch();
   await testSubsReport();
+  testSubsClarificationColumn();
   await testSubsSearch();
   testBrowseRows();
   testBrowseRedone();

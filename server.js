@@ -680,7 +680,7 @@ async function runSubs(input, fetchImpl = global.fetch) {
   const config = jiraConfig();
   const catalog = await loadFieldCatalog(config, fetchImpl);
   const subsidiaryField = jira.subsidiaryFieldId(catalog);
-  const fields = jira.SUBS_FIELDS.concat(subsidiaryField ? [subsidiaryField] : []);
+  const fields = jira.SUBS_FIELDS.concat([jira.PROMOTION_FIELD_ID]).concat(subsidiaryField ? [subsidiaryField] : []);
   const seen = new Map();
   const jqls = [];
   let truncated = false;
@@ -700,7 +700,8 @@ async function runSubs(input, fetchImpl = global.fetch) {
   }
   const report = jira.subsReport([...seen.values()], filters, {
     subsidiaryField,
-    asOf: new Date().toISOString()
+    asOf: new Date().toISOString(),
+    browse: key => browseUrl(config.baseUrl, key)
   });
   return {
     jql: jqls.join('\n'),

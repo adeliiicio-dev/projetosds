@@ -68,7 +68,9 @@ const jsState = {
   days: new Set(),
   loading: false,
   error: '',
-  report: null
+  report: null,
+  lists: {},
+  listSeq: 0
 };
 
 function jrEsc(value) {
@@ -1686,8 +1688,11 @@ function jsRenderReport() {
       <td>${jrEsc(jsAfter(sub.newRequest))}</td>
       <td>${sub.requestTodo && Number.isFinite(sub.requestTodo.count) ? sub.requestTodo.count : 0}</td>
       <td>${jrEsc(jsAfter(sub.requestTodo))}</td>
+      <td>${sub.requestClarification && Number.isFinite(sub.requestClarification.count) ? sub.requestClarification.count : 0}</td>
       <td>${Number.isFinite(sub.previousTodo) ? sub.previousTodo : 0}</td>
     </tr>`).join('');
+  jsState.lists = {};
+  jsState.listSeq = 0;
   host.innerHTML = `${note}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
       <thead><tr>
         <th>Sub</th>
@@ -1698,10 +1703,137 @@ function jsRenderReport() {
         <th>New → Request depois das 18:00</th>
         <th>${jrEsc(todoHeader)}</th>
         <th>To do depois das 18:00</th>
-        <th>Request > To do anterior</th>
+        <th>Request → Clarification</th>
+        <th>Request → To do vindo de dias anteriores</th>
       </tr></thead>
       <tbody>${rows}</tbody>
-    </table></div>`;
+    </table></div>
+    ${jsSubPanels(subs)}
+    <dialog id="jsTickets" class="js-dialog">
+      <div class="js-dialog-card">
+        <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+          <h4 class="m-0" id="jsTicketsTitle"></h4>
+          <button type="button" class="btn btn-sm btn-outline-light" data-js-close>Fechar</button>
+        </div>
+        <div id="jsTicketsList"></div>
+      </div>
+    </dialog>`;
+}
+
+function jsQty(count, tickets, title) {
+  const id = `jsq${jsState.listSeq}`;
+  jsState.listSeq += 1;
+  jsState.lists[id] = Array.isArray(tickets) ? tickets : [];
+  return `<button type="button" class="js-qty" data-js-qty="${jrEsc(id)}" data-js-title="${jrEsc(title)}">${count}</button>`;
+}
+
+function jsDetailTable(caption, head, body, totalLabel, totalCount, totalTickets, totalTitle) {
+  return `<div class="table-wrap rp-fit"><table class="table table-sm table-dark table-bordered mb-0 rp-table">
+    <thead><tr><th>${jrEsc(caption)}</th><th>${jrEsc(head)}</th></tr></thead>
+    <tbody>${body}</tbody>
+    <tfoot><tr><th>${jrEsc(totalLabel)}</th><th class="num">${jsQty(totalCount, totalTickets, totalTitle)}</th></tr></tfoot>
+  </table></div>`;
+}
+
+function jsWeekdayDetail(sub, detail) {
+  const days = detail.weekdays || [];
+  const body = days.map(day => {
+    const prefix = `${sub.name} · ${day.label}`;
+    const todo = day.todo || [];
+    const clarification = day.clarification || [];
+    const total = day.total || [];
+    return `<tr>
+      <th>${jrEsc(day.label)}</th>
+      <td class="num">${jsQty(todo.length, todo, `${prefix} · To do`)}</td>
+      <td class="num">${jsQty(clarification.length, clarification, `${prefix} · Clarification`)}</td>
+      <td class="num">${jsQty(total.length, total, `${prefix} · Mudanças`)}</td>
+    </tr>`;
+  }).join('');
+  const todo = days.flatMap(day => day.todo || []);
+  const clarification = days.flatMap(day => day.clarification || []);
+  const total = days.flatMap(day => day.total || []);
+  return `<div class="table-wrap rp-fit"><table class="table table-sm table-dark table-bordered mb-0 rp-table">
+    <thead><tr><th>Dia</th><th>To do</th><th>Clarification</th><th>Mudanças</th></tr></thead>
+    <tbody>${body}</tbody>
+    <tfoot><tr>
+      <th>Total</th>
+      <th class="num">${jsQty(todo.length, todo, `${sub.name} · To do`)}</th>
+      <th class="num">${jsQty(clarification.length, clarification, `${sub.name} · Clarification`)}</th>
+      <th class="num">${jsQty(total.length, total, `${sub.name} · Mudanças`)}</th>
+    </tr></tfoot>
+  </table></div>`;
+}
+
+function jsHourDetail(sub, detail) {
+  const hours = detail.hours || [];
+  const body = hours.map(band => {
+    const tickets = band.tickets || [];
+    return `<tr><th>${jrEsc(band.label)}</th><td class="num">${jsQty(tickets.length, tickets, `${sub.name} · ${band.label}`)}</td></tr>`;
+  }).join('');
+  const all = hours.flatMap(band => band.tickets || []);
+  return jsDetailTable('Hora', 'Mudanças', body, 'Total', all.length, all, `${sub.name} · Horas`);
+}
+
+function jsMoveDetail(sub, detail) {
+  const moves = detail.moves || [];
+  const body = moves.map(row => {
+    const tickets = row.tickets || [];
+    return `<tr><th>${jrEsc(row.label)}</th><td class="num">${jsQty(tickets.length, tickets, `${sub.name} · ${row.label}`)}</td></tr>`;
+  }).join('');
+  const all = moves.flatMap(row => row.tickets || []);
+  return jsDetailTable('Tipo de movimentação', 'Mudanças', body, 'Total', all.length, all, `${sub.name} · Tipo de movimentação`);
+}
+
+function jsPromotionDetail(sub, detail) {
+  const rows = detail.promotions && detail.promotions.length ? detail.promotions : [{ label: 'Nenhum', tickets: [] }];
+  const body = rows.map(row => {
+    const tickets = row.tickets || [];
+    return `<tr><th>${jrEsc(row.label)}</th><td class="num">${jsQty(tickets.length, tickets, `${sub.name} · ${row.label}`)}</td></tr>`;
+  }).join('');
+  const all = (detail.promotions || []).flatMap(row => row.tickets || []);
+  return jsDetailTable('Type of promotion', 'Quantidade', body, 'Total', all.length, all, `${sub.name} · Type of promotion`);
+}
+
+function jsSubPanels(subs) {
+  return `<div class="js-panels">${subs.map(sub => {
+    const detail = sub.detail || { weekdays: [], hours: [], moves: [], promotions: [] };
+    return `<details class="js-sub">
+      <summary>${jrEsc(sub.name)} <span class="muted">${jrEsc(sub.code)}</span></summary>
+      <div class="js-sub-body">
+        <div class="rp-pair">
+          <div class="rp-pane">${jsWeekdayDetail(sub, detail)}</div>
+          <div class="rp-pane">${jsHourDetail(sub, detail)}</div>
+        </div>
+        <div class="rp-pair mt-3">
+          <div class="rp-pane">${jsMoveDetail(sub, detail)}</div>
+          <div class="rp-pane">${jsPromotionDetail(sub, detail)}</div>
+        </div>
+      </div>
+    </details>`;
+  }).join('')}</div>`;
+}
+
+function jsOpenTickets(title, tickets) {
+  const dialog = document.getElementById('jsTickets');
+  if (!dialog) return;
+  const heading = document.getElementById('jsTicketsTitle');
+  const list = document.getElementById('jsTicketsList');
+  if (heading) heading.textContent = title || '';
+  if (list) {
+    const rows = Array.isArray(tickets) ? tickets : [];
+    list.innerHTML = rows.length
+      ? `<ul class="js-ticket-list">${rows.map(item => {
+        const key = item && item.key ? item.key : '—';
+        const url = item && item.url ? item.url : '';
+        const label = url
+          ? `<a class="jr-key" href="${jrEsc(url)}" target="_blank" rel="noopener">${jrEsc(key)}</a>`
+          : jrEsc(key);
+        return `<li>${label}</li>`;
+      }).join('')}</ul>`
+      : '<p class="muted mb-0">Nenhum ticket.</p>';
+  }
+  if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+  else dialog.setAttribute('open', '');
 }
 
 function jsReadFilters() {
@@ -1809,6 +1941,19 @@ function jsInit() {
   const allDay = document.getElementById('jsAllDay');
   if (allDay) allDay.addEventListener('change', jsApplyAllDay);
   form.addEventListener('submit', jsConsult);
+  const report = document.getElementById('jsReport');
+  if (report) report.addEventListener('click', event => {
+    const close = event.target.closest('[data-js-close]');
+    if (close) {
+      const dialog = document.getElementById('jsTickets');
+      if (dialog && typeof dialog.close === 'function' && dialog.open) dialog.close();
+      else if (dialog) dialog.removeAttribute('open');
+      return;
+    }
+    const qty = event.target.closest('[data-js-qty]');
+    if (!qty) return;
+    jsOpenTickets(qty.getAttribute('data-js-title') || '', jsState.lists[qty.getAttribute('data-js-qty')] || []);
+  });
 }
 
 if (typeof document !== 'undefined') {
