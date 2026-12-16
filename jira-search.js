@@ -1453,15 +1453,11 @@ function redonePercent(count, total) {
   return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
 }
 
-function browseRedone(issues, filters, options = {}) {
-  const clean = assertBrowseInput(filters);
-  const fieldId = options.fieldId || '';
-  const skip = String(clean.label || '').trim().toLowerCase();
+function countRedone(issues, skip) {
   const counts = {};
   REDONE_LABELS.forEach(label => { counts[label] = 0; });
   let total = 0;
   (Array.isArray(issues) ? issues : []).forEach(issue => {
-    if (!browseMatches(issue, clean, fieldId)) return;
     total += 1;
     const fields = issue && issue.fields ? issue.fields : {};
     const seen = new Set();
@@ -1479,6 +1475,39 @@ function browseRedone(issues, filters, options = {}) {
       percent: redonePercent(counts[label], total)
     }))
   };
+}
+
+function browseRedone(issues, filters, options = {}) {
+  const clean = assertBrowseInput(filters);
+  const fieldId = options.fieldId || '';
+  const skip = String(clean.label || '').trim().toLowerCase();
+  const matched = (Array.isArray(issues) ? issues : []).filter(issue => browseMatches(issue, clean, fieldId));
+  return countRedone(matched, skip);
+}
+
+const BROWSE_SUBS = [
+  { code: 'SECH', name: 'Chile' },
+  { code: 'SEPR', name: 'Peru' },
+  { code: 'SAMCOL', name: 'Colombia' },
+  { code: 'SEM', name: 'Mexico' }
+];
+
+function issueSubCodes(issue, fieldId) {
+  const fields = issue && issue.fields ? issue.fields : {};
+  const subText = readSubsidiary(fields, fieldId);
+  const shownSub = subText === '(vazio)' ? '' : subText;
+  return subsForText(shownSub).map(block => block.code);
+}
+
+function browseRedoneBySub(issues, filters, options = {}) {
+  const clean = assertBrowseInput(filters);
+  const fieldId = options.fieldId || '';
+  const skip = String(clean.label || '').trim().toLowerCase();
+  const matched = (Array.isArray(issues) ? issues : []).filter(issue => browseMatches(issue, clean, fieldId));
+  return BROWSE_SUBS.map(block => {
+    const own = matched.filter(issue => issueSubCodes(issue, fieldId).includes(block.code));
+    return { code: block.code, name: block.name, ...countRedone(own, skip) };
+  });
 }
 
 function browseRows(issues, filters, options = {}) {
@@ -1982,6 +2011,7 @@ const jiraSearchApi = {
   buildBrowseJql,
   browseRows,
   browseRedone,
+  browseRedoneBySub,
   browseColumnValues,
   browseFilterRows,
   parseOvertimeSheet,

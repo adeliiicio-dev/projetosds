@@ -2338,6 +2338,36 @@ function testBrowseRedoneField() {
   assert.equal(byLabel.rsde.count, 0);
 }
 
+function testBrowseRedoneBySub() {
+  const issues = [
+    { key: 'LC-1', fields: { labels: ['night'], customfield_20916: { value: 'rwiotd' }, COE_subsidiaries: 'Chile' } },
+    { key: 'LC-2', fields: { labels: ['night', 'raw', 'rmt'], COE_subsidiaries: 'SECH' } },
+    { key: 'LC-3', fields: { labels: ['day'], customfield_20916: { value: 'raw' }, COE_subsidiaries: 'Chile' } },
+    { key: 'LC-4', fields: { labels: ['night'], customfield_20916: [{ value: 'raw' }, { value: 'rwiott' }], COE_subsidiaries: 'Peru' } },
+    { key: 'LC-5', fields: { labels: ['night'], customfield_20916: { value: 'rar' }, COE_subsidiaries: 'Brasil' } }
+  ];
+  const subs = jira.browseRedoneBySub(issues, { label: 'night' });
+  assert.deepEqual(subs.map(sub => sub.name), ['Chile', 'Peru', 'Colombia', 'Mexico']);
+  const chile = subs.find(sub => sub.name === 'Chile');
+  const peru = subs.find(sub => sub.name === 'Peru');
+  assert.equal(chile.total, 2);
+  assert.equal(chile.labels.find(item => item.label === 'rwiotd').count, 1);
+  assert.equal(chile.labels.find(item => item.label === 'rwiotd').percent, '50%');
+  assert.equal(chile.labels.find(item => item.label === 'raw').count, 0);
+  assert.equal(peru.total, 1);
+  assert.equal(peru.labels.find(item => item.label === 'raw').count, 1);
+  assert.equal(peru.labels.find(item => item.label === 'raw').percent, '100%');
+  assert.equal(peru.labels.find(item => item.label === 'rwiott').count, 1);
+  assert.equal(subs.find(sub => sub.name === 'Colombia').total, 0);
+  assert.equal(subs.find(sub => sub.name === 'Mexico').total, 0);
+  assert.equal(subs.find(sub => sub.name === 'Colombia').labels.find(item => item.label === 'rar').percent, '0%');
+  const skipped = jira.browseRedoneBySub(issues, { label: 'raw' });
+  const skippedChile = skipped.find(sub => sub.name === 'Chile');
+  assert.equal(skippedChile.total, 1);
+  assert.equal(skippedChile.labels.some(item => item.label === 'raw'), false);
+  assert.equal(jira.buildBrowseJql({ label: 'night' }, '').includes('DURING'), false);
+}
+
 function testBrowseDates() {
   const dated = jira.buildBrowseJql({
     label: 'night',
@@ -2472,6 +2502,10 @@ async function testBrowseSearch() {
     assert.equal(basicData.issues[0].labels, undefined);
     assert.equal(basicData.redone.total, 1);
     assert.deepEqual(basicData.redone.labels.map(item => item.label), ['rwiotd', 'raw', 'rwiott', 'rmt', 'rar', 'rsde']);
+    assert.deepEqual(basicData.redoneSubs.map(sub => sub.name), ['Chile', 'Peru', 'Colombia', 'Mexico']);
+    assert.equal(basicData.redoneSubs.find(sub => sub.name === 'Chile').total, 1);
+    assert.equal(basicData.redoneSubs.find(sub => sub.name === 'Peru').total, 0);
+    assert.ok(basicData.redoneSubs.every(sub => sub.labels.every(item => item.count === 0 && item.percent === '0%')));
     assert.ok(basicData.redone.labels.every(item => item.count === 0 && item.percent === '0%'));
     assert.equal(basicData.project, 'LAO CoE (LC)');
     calls.length = 0;
@@ -2776,6 +2810,7 @@ async function main() {
   testBrowseRows();
   testBrowseRedone();
   testBrowseRedoneField();
+  testBrowseRedoneBySub();
   testBrowseDates();
   await testBrowseSearch();
   testOvertimeSheet();
