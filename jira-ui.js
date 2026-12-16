@@ -1801,6 +1801,9 @@ function jsPromotionDetail(sub, detail) {
 
 function jsRedoneDetail(sub, detail) {
   const labels = detail.redone && Array.isArray(detail.redone.labels) ? detail.redone.labels : [];
+  const sum = detail.redone && Number.isFinite(detail.redone.sum)
+    ? detail.redone.sum
+    : labels.reduce((count, item) => count + (Number.isFinite(item.count) ? item.count : 0), 0);
   const body = labels.map(item => {
     const tickets = item.tickets || [];
     const count = Number.isFinite(item.count) ? item.count : tickets.length;
@@ -1813,7 +1816,7 @@ function jsRedoneDetail(sub, detail) {
   return `<h4 class="mt-4 mb-3">Redone</h4><div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
       <thead><tr><th>Label</th><th>Quantidade</th><th>Percentual</th></tr></thead>
       <tbody>${body}</tbody>
-    </table></div>`;
+    </table></div><p class="mt-2 mb-0"><strong>Soma total das labels:</strong> ${sum}</p>`;
 }
 
 function jsSubPanels(subs) {

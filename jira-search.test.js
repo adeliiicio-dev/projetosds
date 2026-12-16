@@ -2171,6 +2171,7 @@ async function testSubsSearch() {
     assert.ok(JSON.parse(posts[0].body).fields.includes('customfield_25803'));
     assert.ok(JSON.parse(posts[0].body).fields.includes('customfield_20916'));
     assert.equal(chile.detail.redone.total, 1);
+    assert.equal(chile.detail.redone.sum, 0);
     assert.equal(chile.detail.redone.labels.find(item => item.label === 'rwiotd').count, 0);
     assert.equal(chile.detail.redone.labels.find(item => item.label === 'rwiotd').percent, '0%');
     assert.equal(oneData.subs.find(sub => sub.code === 'SEPR').created.count, 0);
@@ -2371,6 +2372,16 @@ function testSubsRedone() {
       subsidiary: 'Peru',
       created: '2026-11-10T18:10:00.000-0300',
       redone: [{ value: 'RAW' }, { value: 'raw' }, { value: 'rwiott' }]
+    }),
+    subsIssue('LC-5', {
+      subsidiary: 'Mexico',
+      created: '2026-11-10T18:15:00.000-0300',
+      redone: { value: 'rmt' }
+    }),
+    subsIssue('LC-6', {
+      subsidiary: 'SEM',
+      created: '2026-11-10T18:40:00.000-0300',
+      redone: { value: 'rmt' }
     })
   ], filters);
   const chile = report.subs.find(sub => sub.code === 'SECH').detail.redone;
@@ -2379,17 +2390,25 @@ function testSubsRedone() {
   const mexico = report.subs.find(sub => sub.code === 'SEM').detail.redone;
   assert.deepEqual(chile.labels.map(item => item.label), ['rwiotd', 'raw', 'rwiott', 'rmt', 'rar', 'rsde']);
   assert.equal(chile.total, 2);
+  assert.equal(chile.sum, 1);
   assert.equal(chile.labels.find(item => item.label === 'rwiotd').count, 1);
-  assert.equal(chile.labels.find(item => item.label === 'rwiotd').percent, '50%');
+  assert.equal(chile.labels.find(item => item.label === 'rwiotd').percent, '100%');
   assert.equal(chile.labels.find(item => item.label === 'raw').count, 0);
+  assert.equal(chile.labels.find(item => item.label === 'raw').percent, '0%');
   assert.equal(chile.labels.find(item => item.label === 'rmt').count, 0);
   assert.deepEqual(chile.labels.find(item => item.label === 'rwiotd').tickets.map(item => item.key), ['LC-1']);
   assert.equal(peru.total, 1);
+  assert.equal(peru.sum, 2);
   assert.equal(peru.labels.find(item => item.label === 'raw').count, 1);
-  assert.equal(peru.labels.find(item => item.label === 'raw').percent, '100%');
+  assert.equal(peru.labels.find(item => item.label === 'raw').percent, '50%');
   assert.equal(peru.labels.find(item => item.label === 'rwiott').count, 1);
+  assert.equal(peru.labels.find(item => item.label === 'rwiott').percent, '50%');
   assert.equal(colombia.total, 0);
-  assert.equal(mexico.total, 0);
+  assert.equal(colombia.sum, 0);
+  assert.equal(mexico.sum, 2);
+  assert.equal(mexico.labels.find(item => item.label === 'rmt').count, 2);
+  assert.equal(mexico.labels.find(item => item.label === 'rmt').percent, '100%');
+  assert.equal(mexico.labels.find(item => item.label === 'raw').percent, '0%');
   assert.equal(colombia.labels.find(item => item.label === 'rar').percent, '0%');
   assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
 }

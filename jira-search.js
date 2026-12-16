@@ -1258,12 +1258,14 @@ function subsRedone(items) {
       holders[label].push(item.ticket);
     });
   });
+  const sum = REDONE_LABELS.reduce((count, label) => count + holders[label].length, 0);
   return {
     total: rows.length,
+    sum,
     labels: REDONE_LABELS.map(label => ({
       label,
       count: holders[label].length,
-      percent: redonePercent(holders[label].length, rows.length),
+      percent: redonePercent(holders[label].length, sum),
       tickets: holders[label]
     }))
   };
