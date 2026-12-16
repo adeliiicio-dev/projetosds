@@ -1100,8 +1100,6 @@ function jlRender() {
   const body = rows || '<tr><td colspan="5" class="muted">Nenhum ticket para este filtro.</td></tr>';
   const redoneRows = report.redone && Array.isArray(report.redone.labels) ? report.redone.labels : [];
   const redone = redoneRows.length ? `<h4 class="mt-4 mb-3">Redone</h4>${jlRedoneTable(redoneRows)}` : '';
-  const redoneSubs = Array.isArray(report.redoneSubs) ? report.redoneSubs : [];
-  const redoneBySub = redoneSubs.map(sub => `<h4 class="mt-4 mb-3">${jrEsc(sub.name || '')}</h4>${jlRedoneTable(Array.isArray(sub.labels) ? sub.labels : [])}`).join('');
   host.innerHTML = `${note}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
       <thead>
         <tr>
@@ -1120,7 +1118,7 @@ function jlRender() {
         </tr>
       </thead>
       <tbody>${body}</tbody>
-    </table></div>${redone}${redoneBySub}`;
+    </table></div>${redone}`;
 }
 
 function jlRedoneTable(labels) {
@@ -1175,8 +1173,7 @@ async function jlConsult(event) {
     jlState.report = {
       truncated: !!(data && data.truncated),
       issues: Array.isArray(data && data.issues) ? data.issues : [],
-      redone: data && data.redone ? data.redone : null,
-      redoneSubs: Array.isArray(data && data.redoneSubs) ? data.redoneSubs : []
+      redone: data && data.redone ? data.redone : null
     };
     jlState.error = '';
   } catch (err) {
@@ -1802,6 +1799,23 @@ function jsPromotionDetail(sub, detail) {
   return jsDetailTable('Type of promotion', 'Quantidade', body, 'Total', all.length, all, `${sub.name} · Type of promotion`);
 }
 
+function jsRedoneDetail(sub, detail) {
+  const labels = detail.redone && Array.isArray(detail.redone.labels) ? detail.redone.labels : [];
+  const body = labels.map(item => {
+    const tickets = item.tickets || [];
+    const count = Number.isFinite(item.count) ? item.count : tickets.length;
+    return `<tr>
+      <td>${jrEsc(item.label)}</td>
+      <td class="num">${jsQty(count, tickets, `${sub.name} · ${item.label}`)}</td>
+      <td>${jrEsc(item.percent || '0%')}</td>
+    </tr>`;
+  }).join('');
+  return `<h4 class="mt-4 mb-3">Redone</h4><div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
+      <thead><tr><th>Label</th><th>Quantidade</th><th>Percentual</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+}
+
 function jsSubPanels(subs) {
   return `<div class="js-panels">${subs.map(sub => {
     const detail = sub.detail || { weekdays: [], hours: [], moves: [], promotions: [] };
@@ -1816,6 +1830,7 @@ function jsSubPanels(subs) {
           <div class="rp-pane">${jsMoveDetail(sub, detail)}</div>
           <div class="rp-pane">${jsPromotionDetail(sub, detail)}</div>
         </div>
+        ${jsRedoneDetail(sub, detail)}
       </div>
     </details>`;
   }).join('')}</div>`;

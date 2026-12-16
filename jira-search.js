@@ -1246,6 +1246,29 @@ function subsDetail(moves, bands, creations) {
   };
 }
 
+function subsRedone(items) {
+  const rows = Array.isArray(items) ? items : [];
+  const holders = {};
+  REDONE_LABELS.forEach(label => { holders[label] = []; });
+  rows.forEach(item => {
+    const seen = new Set();
+    (item.values || []).forEach(label => {
+      if (seen.has(label) || !holders[label]) return;
+      seen.add(label);
+      holders[label].push(item.ticket);
+    });
+  });
+  return {
+    total: rows.length,
+    labels: REDONE_LABELS.map(label => ({
+      label,
+      count: holders[label].length,
+      percent: redonePercent(holders[label].length, rows.length),
+      tickets: holders[label]
+    }))
+  };
+}
+
 function subsReport(issues, filters, options = {}) {
   const clean = assertSubsInput(filters);
   const windows = buildWindows(clean);
@@ -1262,6 +1285,8 @@ function subsReport(issues, filters, options = {}) {
     previousTodo: 0,
     moves: [],
     creations: [],
+    redoneSeen: new Set(),
+    redoneTickets: [],
     tickets: new Set()
   }));
   const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
@@ -1284,6 +1309,14 @@ function subsReport(issues, filters, options = {}) {
       if (selectedDay) {
         recordSubsMoves(bucket, todos, 'todo', promotion, ticket);
         recordSubsMoves(bucket, clarifications, 'clarification', promotion, ticket);
+        const redoneKey = ticket.key;
+        if (!redoneKey || !bucket.redoneSeen.has(redoneKey)) {
+          if (redoneKey) bucket.redoneSeen.add(redoneKey);
+          bucket.redoneTickets.push({
+            ticket,
+            values: redoneValues(fields[REDONE_FIELD_ID])
+          });
+        }
         if (windowHit(createdParts, windows)) {
           bucket.creations.push({
             minutes: createdParts.minutes,
@@ -1332,7 +1365,9 @@ function subsReport(issues, filters, options = {}) {
       newRequest: clockSummary(bucket.newRequest, 'label'),
       requestTodo: durationSummary(bucket.requestTodo),
       requestClarification: durationSummary(bucket.requestClarification),
-      detail: subsDetail(bucket.moves, bands, bucket.creations)
+      detail: Object.assign(subsDetail(bucket.moves, bands, bucket.creations), {
+        redone: subsRedone(bucket.redoneTickets)
+      })
     }))
   };
 }
@@ -1483,31 +1518,6 @@ function browseRedone(issues, filters, options = {}) {
   const skip = String(clean.label || '').trim().toLowerCase();
   const matched = (Array.isArray(issues) ? issues : []).filter(issue => browseMatches(issue, clean, fieldId));
   return countRedone(matched, skip);
-}
-
-const BROWSE_SUBS = [
-  { code: 'SECH', name: 'Chile' },
-  { code: 'SEPR', name: 'Peru' },
-  { code: 'SAMCOL', name: 'Colombia' },
-  { code: 'SEM', name: 'Mexico' }
-];
-
-function issueSubCodes(issue, fieldId) {
-  const fields = issue && issue.fields ? issue.fields : {};
-  const subText = readSubsidiary(fields, fieldId);
-  const shownSub = subText === '(vazio)' ? '' : subText;
-  return subsForText(shownSub).map(block => block.code);
-}
-
-function browseRedoneBySub(issues, filters, options = {}) {
-  const clean = assertBrowseInput(filters);
-  const fieldId = options.fieldId || '';
-  const skip = String(clean.label || '').trim().toLowerCase();
-  const matched = (Array.isArray(issues) ? issues : []).filter(issue => browseMatches(issue, clean, fieldId));
-  return BROWSE_SUBS.map(block => {
-    const own = matched.filter(issue => issueSubCodes(issue, fieldId).includes(block.code));
-    return { code: block.code, name: block.name, ...countRedone(own, skip) };
-  });
 }
 
 function browseRows(issues, filters, options = {}) {
@@ -2011,7 +2021,7 @@ const jiraSearchApi = {
   buildBrowseJql,
   browseRows,
   browseRedone,
-  browseRedoneBySub,
+  REDONE_FIELD_ID,
   browseColumnValues,
   browseFilterRows,
   parseOvertimeSheet,

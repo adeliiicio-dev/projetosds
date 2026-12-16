@@ -680,7 +680,7 @@ async function runSubs(input, fetchImpl = global.fetch) {
   const config = jiraConfig();
   const catalog = await loadFieldCatalog(config, fetchImpl);
   const subsidiaryField = jira.subsidiaryFieldId(catalog);
-  const fields = jira.SUBS_FIELDS.concat([jira.PROMOTION_FIELD_ID]).concat(subsidiaryField ? [subsidiaryField] : []);
+  const fields = jira.SUBS_FIELDS.concat([jira.PROMOTION_FIELD_ID, jira.REDONE_FIELD_ID]).concat(subsidiaryField ? [subsidiaryField] : []);
   const seen = new Map();
   const jqls = [];
   let truncated = false;
@@ -772,14 +772,12 @@ async function runBrowse(input, fetchImpl = global.fetch) {
   }
   const rows = jira.browseRows(collected.issues, input, { fieldId: subsidiaryField, advanced });
   const redone = jira.browseRedone(collected.issues, input, { fieldId: subsidiaryField });
-  const redoneSubs = jira.browseRedoneBySub(collected.issues, input, { fieldId: subsidiaryField });
   return {
     jql,
     truncated: collected.truncated,
     project: 'LAO CoE (LC)',
     advanced,
     redone: jira.stripSecrets(redone, config.token),
-    redoneSubs: jira.stripSecrets(redoneSubs, config.token),
     issues: jira.stripSecrets(rows, config.token).map(row => ({
       ...row,
       url: browseUrl(config.baseUrl, row.key)
