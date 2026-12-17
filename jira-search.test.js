@@ -1668,6 +1668,20 @@ async function testClarificationSearch() {
   }
 }
 
+function assertSubsPeriodMatch(sub) {
+  const moves = sub.detail.moves;
+  const todo = moves.find(row => row.label === 'Request → To do').tickets.length;
+  const clarification = moves.find(row => row.label === 'Request → Clarification').tickets.length;
+  const days = sub.detail.weekdays;
+  const hours = sub.detail.hours;
+  assert.equal(sub.requestTodo.count, todo);
+  assert.equal(sub.requestClarification.count, clarification);
+  assert.equal(days.reduce((sum, day) => sum + day.todo.length, 0), todo);
+  assert.equal(days.reduce((sum, day) => sum + day.clarification.length, 0), clarification);
+  assert.equal(sub.tickets, days.reduce((sum, day) => sum + day.tickets.length, 0));
+  assert.equal(sub.tickets, hours.reduce((sum, band) => sum + band.tickets.length, 0));
+}
+
 function subsIssue(key, extra) {
   const fields = {
     summary: key,
@@ -1796,7 +1810,7 @@ async function testSubsReport() {
   ], filters, { asOf: '2026-11-10T19:00:00.000-0300' });
   const byCode = Object.fromEntries(report.subs.map(sub => [sub.code, sub]));
   assert.deepEqual(report.subs.map(sub => sub.code), ['SAMCOL', 'SECH', 'SEM', 'SEPR']);
-  assert.equal(byCode.SECH.tickets, 4);
+  assert.equal(byCode.SECH.tickets, 2);
   assert.equal(byCode.SEPR.tickets, 1);
   assert.equal(byCode.SAMCOL.tickets, 1);
   assert.equal(byCode.SEM.tickets, 1);
@@ -1882,6 +1896,9 @@ async function testSubsReport() {
   assert.equal(olderChile.tickets, 1);
   assert.equal(olderChile.detail.weekdays.length, 7);
   assert.equal(olderChile.detail.moves.length, 2);
+  report.subs.forEach(assertSubsPeriodMatch);
+  tied.subs.forEach(assertSubsPeriodMatch);
+  older.subs.forEach(assertSubsPeriodMatch);
 }
 
 function testSubsClarificationColumn() {
@@ -1930,24 +1947,25 @@ function testSubsClarificationColumn() {
   ], filters, { browse: key => `http://jira.example/browse/${key}` });
   const chile = report.subs.find(sub => sub.code === 'SECH');
   const colombia = report.subs.find(sub => sub.code === 'SAMCOL');
-  assert.equal(chile.requestClarification.count, 1);
+  assert.equal(chile.requestClarification.count, 2);
   assert.equal(chile.requestTodo.count, 1);
   assert.equal(chile.previousTodo, 0);
   assert.equal(chile.tickets, 2);
   const clar = chile.detail.moves.find(row => row.label === 'Request → Clarification');
   const todo = chile.detail.moves.find(row => row.label === 'Request → To do');
-  assert.deepEqual(clar.tickets.map(item => item.key), ['LC-1']);
+  assert.deepEqual(clar.tickets.map(item => item.key), ['LC-1', 'LC-3']);
   assert.equal(clar.tickets[0].url, 'http://jira.example/browse/LC-1');
   assert.deepEqual(todo.tickets.map(item => item.key), ['LC-2']);
   const ter = chile.detail.weekdays.find(day => day.label === 'Ter');
   assert.equal(ter.todo.length, 1);
-  assert.equal(ter.clarification.length, 1);
+  assert.equal(ter.clarification.length, 2);
+  assert.deepEqual(ter.clarification.map(item => item.key), ['LC-1', 'LC-3']);
   assert.deepEqual(ter.tickets.map(item => item.key), ['LC-1', 'LC-2']);
   assert.equal(chile.detail.hours.length, 1);
   assert.equal(chile.detail.hours[0].label, '18h\u201319h');
   assert.deepEqual(chile.detail.hours[0].tickets.map(item => item.key), ['LC-1', 'LC-2']);
   assert.deepEqual(chile.detail.promotions.find(row => row.label === 'BOGO').tickets.map(item => item.key), ['LC-1']);
-  assert.deepEqual(chile.detail.promotions.find(row => row.label === 'Knox Approval').tickets.map(item => item.key), ['LC-2']);
+  assert.deepEqual(chile.detail.promotions.find(row => row.label === 'Knox Approval').tickets.map(item => item.key), ['LC-2', 'LC-3']);
   assert.equal(colombia.requestClarification.count, 1);
   assert.equal(colombia.detail.moves.find(row => row.label === 'Request → Clarification').tickets[0].key, 'LC-4');
   assert.equal(report.subs.length, 4);
@@ -1959,6 +1977,69 @@ function testSubsClarificationColumn() {
   assert.match(ui, /<details class="js-sub">/);
   assert.match(ui, /Tipo de movimentação/);
   assert.match(ui, /Type of promotion/);
+  report.subs.forEach(assertSubsPeriodMatch);
+}
+
+function testSubsSamePeriodCounts() {
+  const filters = { timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] };
+  const report = jira.subsReport([
+    subsIssue('LC-1', {
+      subsidiary: 'Colombia',
+      created: '2026-11-10T10:00:00.000-0300',
+      histories: [
+        { at: '2026-11-10T18:10:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-2', {
+      subsidiary: 'SAMCOL',
+      created: '2026-11-08T18:00:00.000-0300',
+      histories: [
+        { at: '2026-11-10T18:20:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-3', {
+      subsidiary: 'Colombia',
+      created: '2026-11-10T18:05:00.000-0300',
+      histories: [
+        { at: '2026-11-10T18:15:00.000-0300', from: 'Request', to: 'Clarification' },
+        { at: '2026-11-10T18:25:00.000-0300', from: 'Clarification', to: 'Request' },
+        { at: '2026-11-10T18:40:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-4', {
+      subsidiary: 'Colombia',
+      created: '2026-11-10T18:06:00.000-0300',
+      histories: [
+        { at: '2026-11-10T17:40:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-5', {
+      subsidiary: 'Colombia',
+      created: '2026-11-10T18:30:00.000-0300',
+      histories: [
+        { at: '2026-11-10T18:50:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-6', {
+      subsidiary: 'Colombia',
+      created: '2026-11-01T18:00:00.000-0300',
+      histories: [
+        { at: '2026-11-10T18:35:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    })
+  ], filters);
+  const colombia = report.subs.find(sub => sub.code === 'SAMCOL');
+  assert.equal(colombia.requestClarification.count, 4);
+  assert.deepEqual(
+    colombia.detail.moves.find(row => row.label === 'Request → Clarification').tickets.map(item => item.key),
+    ['LC-1', 'LC-2', 'LC-3', 'LC-3']
+  );
+  assert.equal(colombia.requestTodo.count, 1);
+  assert.equal(colombia.previousTodo, 1);
+  assert.equal(colombia.tickets, 3);
+  assert.equal(colombia.detail.weekdays.find(day => day.label === 'Ter').clarification.length, 4);
+  report.subs.forEach(assertSubsPeriodMatch);
+  assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
 }
 
 function testSubsCreationHourBand() {
@@ -2015,8 +2096,10 @@ function testSubsDetailSkipsOtherDay() {
   const promotionKeys = chile.detail.promotions.flatMap(row => row.tickets.map(item => item.key));
   assert.equal(weekdayKeys.includes('LC-81'), false);
   assert.equal(hourKeys.includes('LC-81'), false);
-  assert.equal(moveKeys.includes('LC-81'), false);
-  assert.equal(promotionKeys.includes('LC-81'), false);
+  assert.equal(moveKeys.includes('LC-81'), true);
+  assert.equal(promotionKeys.includes('LC-81'), true);
+  assert.deepEqual(chile.detail.moves.find(row => row.label === 'Request → Clarification').tickets.map(item => item.key), ['LC-81']);
+  assert.equal(chile.requestClarification.count, 1);
   assert.equal(weekdayKeys.includes('LC-80'), true);
   assert.equal(hourKeys.includes('LC-80'), true);
   assert.equal(moveKeys.includes('LC-80'), true);
@@ -2061,7 +2144,8 @@ function testSubsWeekdayHourMatch() {
   assert.deepEqual(weekdayTickets.map(item => item.key), ['LC-90', 'LC-91']);
   assert.deepEqual(hourTickets.map(item => item.key), ['LC-90', 'LC-91']);
   const ter = chile.detail.weekdays.find(day => day.label === 'Ter');
-  assert.deepEqual(ter.todo.map(item => item.key), ['LC-90']);
+  assert.deepEqual(ter.todo.map(item => item.key), ['LC-90', 'LC-90', 'LC-92']);
+  assert.equal(chile.requestTodo.count, 3);
   assert.deepEqual(ter.clarification.map(item => item.key), ['LC-91']);
   assert.equal(chile.detail.hours.some(band => band.tickets.some(item => item.key === 'LC-92')), false);
   assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
@@ -2945,6 +3029,7 @@ async function main() {
   await testClarificationSearch();
   await testSubsReport();
   testSubsClarificationColumn();
+  testSubsSamePeriodCounts();
   testSubsCreationHourBand();
   testSubsDetailSkipsOtherDay();
   testSubsWeekdayHourMatch();

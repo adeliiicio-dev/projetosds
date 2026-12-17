@@ -1218,12 +1218,13 @@ function subsDetail(moves, bands, creations) {
     const day = weekdayIndex(item.date);
     if (day < 0 || day >= weekdays.length) return;
     weekdays[day].tickets.push(item.ticket);
-    if (item.todo) weekdays[day].todo.push(item.ticket);
-    if (item.clarification) weekdays[day].clarification.push(item.ticket);
   });
   (moves || []).forEach(move => {
     const ticket = move.ticket;
-    (move.kind === 'clarification' ? clarification : todo).push(ticket);
+    const kind = move.kind === 'clarification' ? 'clarification' : 'todo';
+    (kind === 'clarification' ? clarification : todo).push(ticket);
+    const day = weekdayIndex(move.date);
+    if (day >= 0 && day < weekdays.length) weekdays[day][kind].push(ticket);
     const name = move.promotion || '(vazio)';
     if (!promotions.has(name)) promotions.set(name, []);
     promotions.get(name).push(ticket);
@@ -1368,8 +1369,12 @@ function subsReport(issues, filters, options = {}) {
   }));
   const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
   const bands = hourBands(clean.timeFrom, clean.timeTo);
+  const seenIssues = new Set();
   (Array.isArray(issues) ? issues : []).forEach(issue => {
     if (!allowedIssueType(issue)) return;
+    const issueKey = issue && issue.key ? String(issue.key) : '';
+    if (issueKey && seenIssues.has(issueKey)) return;
+    if (issueKey) seenIssues.add(issueKey);
     const fields = issue && issue.fields ? issue.fields : {};
     const blocks = subsForText(readSubsidiary(fields, fieldId));
     if (!blocks.length) return;
@@ -1380,12 +1385,13 @@ function subsReport(issues, filters, options = {}) {
     const ticket = subsTicket(issue && issue.key, options);
     const promotion = subsPromotionLabel(fields);
     const selectedDay = clean.days.includes(createdParts.date);
+    const createdHit = windowHit(createdParts, windows);
     blocks.forEach(block => {
       const bucket = byCode.get(block.code);
       if (!bucket) return;
+      recordSubsMoves(bucket, clarifications, 'clarification', promotion, ticket);
       if (selectedDay) {
         recordSubsMoves(bucket, todos, 'todo', promotion, ticket);
-        recordSubsMoves(bucket, clarifications, 'clarification', promotion, ticket);
         const redoneKey = ticket.key;
         if (!redoneKey || !bucket.redoneSeen.has(redoneKey)) {
           if (redoneKey) bucket.redoneSeen.add(redoneKey);
@@ -1394,13 +1400,11 @@ function subsReport(issues, filters, options = {}) {
             values: redoneValues(fields[REDONE_FIELD_ID])
           });
         }
-        if (windowHit(createdParts, windows)) {
+        if (createdHit) {
           bucket.creations.push({
             minutes: createdParts.minutes,
             date: createdParts.date,
-            ticket,
-            todo: todos.length > 0,
-            clarification: clarifications.length > 0
+            ticket
           });
         }
         return;
@@ -1409,10 +1413,14 @@ function subsReport(issues, filters, options = {}) {
         if (todo.date) bucket.previousTodo += 1;
       });
     });
-    if (!selectedDay) return;
-    const createdHit = createdParts && windowHit(createdParts, windows)
-      ? { minutes: createdParts.minutes }
-      : null;
+    if (!selectedDay) {
+      blocks.forEach(block => {
+        const bucket = byCode.get(block.code);
+        if (!bucket) return;
+        bucket.requestClarification.push(...clarifications);
+      });
+      return;
+    }
     const history = sortedStatusHistory(issue);
     const requestChanges = history.filter(move => (
       isNewName(move.from) && isRequestName(move.to) && windowHit(clockParts(move.at), windows)
@@ -1422,29 +1430,41 @@ function subsReport(issues, filters, options = {}) {
       const bucket = byCode.get(block.code);
       if (!bucket) return;
       const key = issue && issue.key ? String(issue.key) : '';
-      if (key) bucket.tickets.add(key);
-      if (createdHit) bucket.created.push(createdHit);
+      if (key && createdHit) bucket.tickets.add(key);
+      if (createdHit) bucket.created.push({ minutes: createdParts.minutes });
       bucket.newStay.push(...news);
       bucket.newRequest.push(...requestChanges);
       bucket.requestTodo.push(...todos);
       bucket.requestClarification.push(...clarifications);
     });
   });
-  const subs = buckets.map(bucket => ({
-    code: bucket.code,
-    name: bucket.name,
-    tickets: bucket.tickets.size,
-    createdBand: creationBand(bucket.created),
-    previousTodo: bucket.previousTodo,
-    created: clockSummary(bucket.created),
-    newStay: durationSummary(bucket.newStay),
-    newRequest: clockSummary(bucket.newRequest, 'label'),
-    requestTodo: durationSummary(bucket.requestTodo),
-    requestClarification: durationSummary(bucket.requestClarification),
-    detail: Object.assign(subsDetail(bucket.moves, bands, bucket.creations), {
+  const subs = buckets.map(bucket => {
+    const detail = Object.assign(subsDetail(bucket.moves, bands, bucket.creations), {
       redone: subsRedone(bucket.redoneTickets)
-    })
-  }));
+    });
+    const listed = label => {
+      const row = detail.moves.find(item => item.label === label);
+      return row && Array.isArray(row.tickets) ? row.tickets.length : 0;
+    };
+    const requestTodo = durationSummary(bucket.requestTodo);
+    const requestClarification = durationSummary(bucket.requestClarification);
+    requestTodo.count = listed('Request → To do');
+    requestClarification.count = listed('Request → Clarification');
+    const opened = detail.weekdays.reduce((sum, day) => sum + day.tickets.length, 0);
+    return {
+      code: bucket.code,
+      name: bucket.name,
+      tickets: opened,
+      createdBand: creationBand(bucket.created),
+      previousTodo: bucket.previousTodo,
+      created: clockSummary(bucket.created),
+      newStay: durationSummary(bucket.newStay),
+      newRequest: clockSummary(bucket.newRequest, 'label'),
+      requestTodo,
+      requestClarification,
+      detail
+    };
+  });
   return { subs, share: subsShare(subs), all: allSubsDetail(subs) };
 }
 
