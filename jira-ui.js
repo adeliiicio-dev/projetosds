@@ -1712,6 +1712,7 @@ function jsRenderReport() {
       </tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
+    ${jsShareTable(report.share)}
     ${jsSubPanels(subs)}
     <dialog id="jsTickets" class="js-dialog">
       <div class="js-dialog-card">
@@ -1722,6 +1723,39 @@ function jsRenderReport() {
         <div id="jsTicketsList"></div>
       </div>
     </dialog>`;
+}
+
+function jsShareTable(share) {
+  const subs = share && Array.isArray(share.subs) ? share.subs : [];
+  if (!subs.length) return '';
+  const clarificationTotal = Number.isFinite(share.clarificationTotal) ? share.clarificationTotal : 0;
+  const redoneTotal = Number.isFinite(share.redoneTotal) ? share.redoneTotal : 0;
+  const body = subs.map(sub => `<tr>
+      <td>${jrEsc(sub.code)} <span class="muted">${jrEsc(sub.name || '')}</span></td>
+      <td class="num">${Number.isFinite(sub.clarification) ? sub.clarification : 0}</td>
+      <td>${jrEsc(sub.clarificationPercent || '0%')}</td>
+      <td class="num">${Number.isFinite(sub.redone) ? sub.redone : 0}</td>
+      <td>${jrEsc(sub.redonePercent || '0%')}</td>
+    </tr>`).join('');
+  const clarificationPercent = clarificationTotal ? '100%' : '0%';
+  const redonePercent = redoneTotal ? '100%' : '0%';
+  return `<div class="table-wrap mt-4"><table class="table table-sm table-dark table-bordered mb-0">
+      <thead><tr>
+        <th>Sub</th>
+        <th>Clarification</th>
+        <th>%</th>
+        <th>Redone</th>
+        <th>%</th>
+      </tr></thead>
+      <tbody>${body}</tbody>
+      <tfoot><tr>
+        <th>Total</th>
+        <th class="num">${clarificationTotal}</th>
+        <th>${clarificationPercent}</th>
+        <th class="num">${redoneTotal}</th>
+        <th>${redonePercent}</th>
+      </tr></tfoot>
+    </table></div>`;
 }
 
 function jsQty(count, tickets, title) {

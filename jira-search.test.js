@@ -2413,6 +2413,57 @@ function testSubsRedone() {
   assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
 }
 
+function testSubsShare() {
+  const filters = { timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] };
+  const move = subsidiary => ({
+    subsidiary,
+    created: '2026-11-10T18:05:00.000-0300',
+    redone: { value: subsidiary === 'Chile' ? 'rwiotd' : 'rmt' },
+    histories: [
+      { at: '2026-11-10T18:10:00.000-0300', from: 'New', to: 'Request' },
+      { at: '2026-11-10T18:30:00.000-0300', from: 'Request', to: 'Clarification' }
+    ]
+  });
+  const report = jira.subsReport([
+    subsIssue('LC-1', move('Colombia')),
+    subsIssue('LC-2', move('Colombia')),
+    subsIssue('LC-3', move('SAMCOL')),
+    subsIssue('LC-4', move('Chile'))
+  ], filters);
+  const share = report.share;
+  assert.deepEqual(share.subs.map(sub => sub.code), ['SAMCOL', 'SECH', 'SEM', 'SEPR']);
+  assert.equal(share.clarificationTotal, 4);
+  assert.equal(share.redoneTotal, 4);
+  const colombia = share.subs.find(sub => sub.code === 'SAMCOL');
+  const chile = share.subs.find(sub => sub.code === 'SECH');
+  assert.equal(colombia.name, 'Colombia');
+  assert.equal(colombia.clarification, 3);
+  assert.equal(colombia.clarificationPercent, '75%');
+  assert.equal(colombia.redone, 3);
+  assert.equal(colombia.redonePercent, '75%');
+  assert.equal(chile.clarification, 1);
+  assert.equal(chile.clarificationPercent, '25%');
+  assert.equal(chile.redonePercent, '25%');
+  assert.equal(share.subs.find(sub => sub.code === 'SEM').clarificationPercent, '0%');
+  assert.equal(share.subs.find(sub => sub.code === 'SEPR').redonePercent, '0%');
+  const doubled = jira.subsReport([
+    subsIssue('LC-20', {
+      subsidiary: 'Colombia',
+      created: '2026-11-10T18:05:00.000-0300',
+      redone: [{ value: 'raw' }, { value: 'rmt' }]
+    }),
+    subsIssue('LC-21', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:05:00.000-0300',
+      redone: { value: 'rwiotd' }
+    })
+  ], filters);
+  assert.equal(doubled.share.subs.find(sub => sub.code === 'SAMCOL').redone, 2);
+  assert.equal(doubled.share.subs.find(sub => sub.code === 'SAMCOL').redonePercent, '66.7%');
+  assert.equal(doubled.share.redoneTotal, 3);
+  assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
+}
+
 function testBrowseDates() {
   const dated = jira.buildBrowseJql({
     label: 'night',
@@ -2853,6 +2904,7 @@ async function main() {
   testBrowseRedone();
   testBrowseRedoneField();
   testSubsRedone();
+  testSubsShare();
   testBrowseDates();
   await testBrowseSearch();
   testOvertimeSheet();

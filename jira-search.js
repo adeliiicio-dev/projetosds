@@ -1355,21 +1355,43 @@ function subsReport(issues, filters, options = {}) {
       bucket.requestClarification.push(...clarifications);
     });
   });
+  const subs = buckets.map(bucket => ({
+    code: bucket.code,
+    name: bucket.name,
+    tickets: bucket.tickets.size,
+    createdBand: creationBand(bucket.created),
+    previousTodo: bucket.previousTodo,
+    created: clockSummary(bucket.created),
+    newStay: durationSummary(bucket.newStay),
+    newRequest: clockSummary(bucket.newRequest, 'label'),
+    requestTodo: durationSummary(bucket.requestTodo),
+    requestClarification: durationSummary(bucket.requestClarification),
+    detail: Object.assign(subsDetail(bucket.moves, bands, bucket.creations), {
+      redone: subsRedone(bucket.redoneTickets)
+    })
+  }));
+  return { subs, share: subsShare(subs) };
+}
+
+function subsShare(subs) {
+  const rows = (Array.isArray(subs) ? subs : []).map(sub => ({
+    code: sub.code,
+    name: sub.name,
+    clarification: sub.requestClarification && Number.isFinite(sub.requestClarification.count) ? sub.requestClarification.count : 0,
+    redone: sub.detail && sub.detail.redone && Number.isFinite(sub.detail.redone.sum) ? sub.detail.redone.sum : 0
+  }));
+  const clarificationTotal = rows.reduce((sum, row) => sum + row.clarification, 0);
+  const redoneTotal = rows.reduce((sum, row) => sum + row.redone, 0);
   return {
-    subs: buckets.map(bucket => ({
-      code: bucket.code,
-      name: bucket.name,
-      tickets: bucket.tickets.size,
-      createdBand: creationBand(bucket.created),
-      previousTodo: bucket.previousTodo,
-      created: clockSummary(bucket.created),
-      newStay: durationSummary(bucket.newStay),
-      newRequest: clockSummary(bucket.newRequest, 'label'),
-      requestTodo: durationSummary(bucket.requestTodo),
-      requestClarification: durationSummary(bucket.requestClarification),
-      detail: Object.assign(subsDetail(bucket.moves, bands, bucket.creations), {
-        redone: subsRedone(bucket.redoneTickets)
-      })
+    clarificationTotal,
+    redoneTotal,
+    subs: rows.map(row => ({
+      code: row.code,
+      name: row.name,
+      clarification: row.clarification,
+      clarificationPercent: redonePercent(row.clarification, clarificationTotal),
+      redone: row.redone,
+      redonePercent: redonePercent(row.redone, redoneTotal)
     }))
   };
 }
