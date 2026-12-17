@@ -1713,7 +1713,7 @@ function jsRenderReport() {
       <tbody>${rows}</tbody>
     </table></div>
     ${jsShareTable(report.share)}
-    ${jsSubPanels(subs)}
+    ${jsSubPanels(subs, report.all)}
     <dialog id="jsTickets" class="js-dialog">
       <div class="js-dialog-card">
         <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
@@ -1853,11 +1853,15 @@ function jsRedoneDetail(sub, detail) {
     </table></div><p class="mt-2 mb-0"><strong>Soma total das labels:</strong> ${sum}</p>`;
 }
 
-function jsSubPanels(subs) {
-  return `<div class="js-panels">${subs.map(sub => {
+function jsSubPanels(subs, all) {
+  const blocks = [];
+  if (all) blocks.push({ name: 'All subs', code: '', detail: all });
+  (subs || []).forEach(sub => blocks.push(sub));
+  return `<div class="js-panels">${blocks.map(sub => {
     const detail = sub.detail || { weekdays: [], hours: [], moves: [], promotions: [] };
+    const code = sub.code ? ` <span class="muted">${jrEsc(sub.code)}</span>` : '';
     return `<details class="js-sub">
-      <summary>${jrEsc(sub.name)} <span class="muted">${jrEsc(sub.code)}</span></summary>
+      <summary>${jrEsc(sub.name)}${code}</summary>
       <div class="js-sub-body">
         <div class="rp-pair">
           <div class="rp-pane">${jsWeekdayDetail(sub, detail)}</div>

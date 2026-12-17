@@ -1271,6 +1271,81 @@ function subsRedone(items) {
   };
 }
 
+function concatTickets(lists) {
+  const tickets = [];
+  (lists || []).forEach(list => {
+    (list || []).forEach(ticket => tickets.push(ticket));
+  });
+  return tickets;
+}
+
+function allSubsDetail(subs) {
+  const details = (Array.isArray(subs) ? subs : []).map(sub => (sub && sub.detail) || {});
+  const weekdays = SUBS_DAY_LABELS.map((label, index) => {
+    const days = details.map(detail => (detail.weekdays || [])[index] || {});
+    return {
+      label: (days[0] && days[0].label) || label,
+      tickets: concatTickets(days.map(day => day.tickets)),
+      todo: concatTickets(days.map(day => day.todo)),
+      clarification: concatTickets(days.map(day => day.clarification))
+    };
+  });
+  const hourLabels = [];
+  details.forEach(detail => {
+    (detail.hours || []).forEach(band => {
+      if (band && band.label && !hourLabels.includes(band.label)) hourLabels.push(band.label);
+    });
+  });
+  const hours = hourLabels.map(label => ({
+    label,
+    tickets: concatTickets(details.map(detail => {
+      const band = (detail.hours || []).find(item => item.label === label);
+      return band ? band.tickets : [];
+    }))
+  }));
+  const moves = ['Request → To do', 'Request → Clarification'].map(label => ({
+    label,
+    tickets: concatTickets(details.map(detail => {
+      const row = (detail.moves || []).find(item => item.label === label);
+      return row ? row.tickets : [];
+    }))
+  }));
+  const promotionMap = new Map();
+  details.forEach(detail => {
+    (detail.promotions || []).forEach(row => {
+      if (!row || !row.label) return;
+      if (!promotionMap.has(row.label)) promotionMap.set(row.label, []);
+      (row.tickets || []).forEach(ticket => promotionMap.get(row.label).push(ticket));
+    });
+  });
+  const redoneLabels = REDONE_LABELS.map(label => ({
+    label,
+    tickets: concatTickets(details.map(detail => {
+      const row = ((detail.redone && detail.redone.labels) || []).find(item => item.label === label);
+      return row ? row.tickets : [];
+    }))
+  }));
+  const redoneSum = redoneLabels.reduce((count, row) => count + row.tickets.length, 0);
+  return {
+    weekdays,
+    hours,
+    moves,
+    promotions: [...promotionMap.entries()]
+      .map(([label, tickets]) => ({ label, tickets }))
+      .sort((left, right) => right.tickets.length - left.tickets.length || left.label.localeCompare(right.label, 'pt')),
+    redone: {
+      total: details.reduce((count, detail) => count + ((detail.redone && detail.redone.total) || 0), 0),
+      sum: redoneSum,
+      labels: redoneLabels.map(row => ({
+        label: row.label,
+        count: row.tickets.length,
+        percent: redonePercent(row.tickets.length, redoneSum),
+        tickets: row.tickets
+      }))
+    }
+  };
+}
+
 function subsReport(issues, filters, options = {}) {
   const clean = assertSubsInput(filters);
   const windows = buildWindows(clean);
@@ -1370,7 +1445,7 @@ function subsReport(issues, filters, options = {}) {
       redone: subsRedone(bucket.redoneTickets)
     })
   }));
-  return { subs, share: subsShare(subs) };
+  return { subs, share: subsShare(subs), all: allSubsDetail(subs) };
 }
 
 function subsShare(subs) {
@@ -2041,6 +2116,7 @@ const jiraSearchApi = {
   assertSubsInput,
   buildSubsJql,
   subsReport,
+  allSubsDetail,
   assertBrowseInput,
   buildBrowseJql,
   browseRows,

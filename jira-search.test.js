@@ -2464,6 +2464,50 @@ function testSubsShare() {
   assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
 }
 
+function testAllSubsDetail() {
+  const filters = { timeFrom: '18:00', timeTo: '19:00', days: ['2026-11-10'] };
+  const report = jira.subsReport([
+    subsIssue('LC-1', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T18:05:00.000-0300',
+      promotion: 'BOGO',
+      redone: { value: 'rwiotd' },
+      histories: [
+        { at: '2026-11-10T18:10:00.000-0300', from: 'New', to: 'Request' },
+        { at: '2026-11-10T18:30:00.000-0300', from: 'Request', to: 'To do' }
+      ]
+    }),
+    subsIssue('LC-2', {
+      subsidiary: 'Peru',
+      created: '2026-11-10T18:20:00.000-0300',
+      redone: { value: 'rmt' },
+      histories: [
+        { at: '2026-11-10T18:40:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    })
+  ], filters);
+  const all = report.all;
+  const chile = report.subs.find(sub => sub.code === 'SECH').detail;
+  const peru = report.subs.find(sub => sub.code === 'SEPR').detail;
+  const ter = all.weekdays.find(day => day.label === 'Ter');
+  assert.deepEqual(ter.tickets.map(item => item.key), ['LC-1', 'LC-2']);
+  assert.deepEqual(ter.todo.map(item => item.key), ['LC-1']);
+  assert.deepEqual(ter.clarification.map(item => item.key), ['LC-2']);
+  assert.equal(
+    all.weekdays.reduce((sum, day) => sum + day.tickets.length, 0),
+    chile.weekdays.reduce((sum, day) => sum + day.tickets.length, 0) + peru.weekdays.reduce((sum, day) => sum + day.tickets.length, 0)
+  );
+  assert.equal(all.hours.find(band => band.label === '18h\u201319h').tickets.length, 2);
+  assert.equal(all.moves.find(row => row.label === 'Request → To do').tickets.length, 1);
+  assert.equal(all.moves.find(row => row.label === 'Request → Clarification').tickets.length, 1);
+  assert.equal(all.promotions.find(row => row.label === 'BOGO').tickets.map(item => item.key).join(','), 'LC-1');
+  assert.equal(all.redone.sum, 2);
+  assert.equal(all.redone.labels.find(item => item.label === 'rwiotd').count, 1);
+  assert.equal(all.redone.labels.find(item => item.label === 'rwiotd').percent, '50%');
+  assert.equal(all.redone.labels.find(item => item.label === 'rmt').percent, '50%');
+  assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
+}
+
 function testBrowseDates() {
   const dated = jira.buildBrowseJql({
     label: 'night',
@@ -2905,6 +2949,7 @@ async function main() {
   testBrowseRedoneField();
   testSubsRedone();
   testSubsShare();
+  testAllSubsDetail();
   testBrowseDates();
   await testBrowseSearch();
   testOvertimeSheet();
