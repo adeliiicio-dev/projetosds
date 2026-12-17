@@ -1347,6 +1347,143 @@ function allSubsDetail(subs) {
   };
 }
 
+const SUBS_WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const NIGHT_FROM = '18:00';
+const NIGHT_TO = '22:00';
+
+function tiedLabels(items) {
+  const ranked = (items || []).filter(item => item && item.value > 0 && item.label);
+  if (!ranked.length) return { names: 'none', value: 0 };
+  const max = Math.max(...ranked.map(item => item.value));
+  return {
+    names: ranked.filter(item => item.value === max).map(item => item.label).join(', '),
+    value: max
+  };
+}
+
+function subsCountWord(count, one, many) {
+  return Number(count) === 1 ? one : many;
+}
+
+function subsRangeLabel(clean) {
+  return `${clean.timeFrom}\u2013${clean.timeTo}`;
+}
+
+function coversNightWindow(filters) {
+  const clean = assertSubsInput(filters);
+  return toMinutes(clean.timeFrom) <= toMinutes(NIGHT_FROM) && toMinutes(clean.timeTo) >= toMinutes(NIGHT_TO);
+}
+
+function subsPhraseFacts(subs) {
+  const list = Array.isArray(subs) ? subs : [];
+  const hours = new Map();
+  const days = SUBS_DAY_LABELS.map(() => 0);
+  list.forEach(sub => {
+    const detail = sub && sub.detail ? sub.detail : {};
+    (detail.hours || []).forEach(band => {
+      if (!band || !band.label) return;
+      hours.set(band.label, (hours.get(band.label) || 0) + ((band.tickets || []).length));
+    });
+    (detail.weekdays || []).forEach((day, index) => {
+      if (index < days.length) days[index] += ((day && day.tickets) || []).length;
+    });
+  });
+  return {
+    subsidiary: tiedLabels(list.map(sub => ({ label: sub.code, value: sub.tickets || 0 }))),
+    band: tiedLabels([...hours.entries()].map(([label, value]) => ({ label, value }))),
+    weekday: tiedLabels(SUBS_WEEKDAYS.map((label, index) => ({ label, value: days[index] || 0 }))),
+    clarification: tiedLabels(list.map(sub => ({
+      label: sub.code,
+      value: sub.requestClarification && Number.isFinite(sub.requestClarification.count) ? sub.requestClarification.count : 0
+    }))),
+    redone: tiedLabels(list.map(sub => ({
+      label: sub.code,
+      value: sub.detail && sub.detail.redone && Number.isFinite(sub.detail.redone.sum) ? sub.detail.redone.sum : 0
+    })))
+  };
+}
+
+function subsLeadLines(facts, night) {
+  const ticketWord = subsCountWord(facts.subsidiary.value, 'ticket', 'tickets');
+  const bandWord = subsCountWord(facts.band.value, 'ticket', 'tickets');
+  const periodLine = night
+    ? `The night period with the most tickets is ${facts.band.names} with ${facts.band.value} ${bandWord}.`
+    : `The period with the most tickets is ${facts.band.names} with ${facts.band.value} ${bandWord}.`;
+  const weekdayLine = night
+    ? `The weekday with the most tickets in the night period was ${facts.weekday.names}.`
+    : `The weekday with the most tickets was ${facts.weekday.names}.`;
+  const clarificationLine = night
+    ? `The subsidiary with the most clarifications in the night period was ${facts.clarification.names} with ${facts.clarification.value}.`
+    : `The subsidiary with the most clarifications was ${facts.clarification.names} with ${facts.clarification.value}.`;
+  const redoneLine = night
+    ? `The subsidiary with the most redones in the night period was ${facts.redone.names} with ${facts.redone.value}.`
+    : `The subsidiary with the most redones was ${facts.redone.names} with ${facts.redone.value}.`;
+  return [
+    `The subsidiary with the most tickets in the period ${facts.range} was ${facts.subsidiary.names} with ${facts.subsidiary.value} ${ticketWord}.`,
+    periodLine,
+    weekdayLine,
+    clarificationLine,
+    redoneLine
+  ];
+}
+
+function nightSubsSnapshot(issues, filters, options) {
+  const clean = assertSubsInput({ ...filters, allDay: false, timeFrom: NIGHT_FROM, timeTo: NIGHT_TO });
+  const windows = buildWindows(clean);
+  const fieldId = options.subsidiaryField || '';
+  const bands = hourBands(NIGHT_FROM, NIGHT_TO);
+  const buckets = SUBS_BLOCKS.map(block => ({
+    code: block.code,
+    name: block.name,
+    tickets: new Set(),
+    hours: bands.map(() => []),
+    weekdays: SUBS_DAY_LABELS.map(() => []),
+    clarifications: [],
+    redoneSeen: new Set(),
+    redoneTickets: []
+  }));
+  const byCode = new Map(buckets.map(bucket => [bucket.code, bucket]));
+  const seen = new Set();
+  (Array.isArray(issues) ? issues : []).forEach(issue => {
+    if (!allowedIssueType(issue)) return;
+    const issueKey = issue && issue.key ? String(issue.key) : '';
+    if (issueKey && seen.has(issueKey)) return;
+    if (issueKey) seen.add(issueKey);
+    const fields = issue && issue.fields ? issue.fields : {};
+    const blocks = subsForText(readSubsidiary(fields, fieldId));
+    if (!blocks.length) return;
+    const createdParts = clockParts(fields.created);
+    const clarifications = requestClarificationStays(issue, windows);
+    const ticket = subsTicket(issue && issue.key, options);
+    const createdHit = !!(createdParts && windowHit(createdParts, windows));
+    blocks.forEach(block => {
+      const bucket = byCode.get(block.code);
+      if (!bucket) return;
+      clarifications.forEach(() => bucket.clarifications.push(ticket));
+      if (!createdHit) return;
+      if (issueKey) bucket.tickets.add(issueKey);
+      const band = bands.findIndex(entry => createdParts.minutes >= entry.from && createdParts.minutes < entry.to);
+      if (band >= 0) bucket.hours[band].push(ticket);
+      const day = weekdayIndex(createdParts.date);
+      if (day >= 0 && day < bucket.weekdays.length) bucket.weekdays[day].push(ticket);
+      if (!issueKey || !bucket.redoneSeen.has(issueKey)) {
+        if (issueKey) bucket.redoneSeen.add(issueKey);
+        bucket.redoneTickets.push({ ticket, values: redoneValues(fields[REDONE_FIELD_ID]) });
+      }
+    });
+  });
+  return buckets.map(bucket => ({
+    code: bucket.code,
+    tickets: bucket.tickets.size,
+    requestClarification: { count: bucket.clarifications.length },
+    detail: {
+      hours: bands.map((band, index) => ({ label: band.label, tickets: bucket.hours[index] })),
+      weekdays: bucket.weekdays.map(tickets => ({ tickets })),
+      redone: subsRedone(bucket.redoneTickets)
+    }
+  }));
+}
+
 function subsReport(issues, filters, options = {}) {
   const clean = assertSubsInput(filters);
   const windows = buildWindows(clean);
@@ -1465,7 +1602,19 @@ function subsReport(issues, filters, options = {}) {
       detail
     };
   });
-  return { subs, share: subsShare(subs), all: allSubsDetail(subs) };
+  const periodFacts = subsPhraseFacts(subs);
+  periodFacts.range = subsRangeLabel(clean);
+  const nightFacts = subsPhraseFacts(nightSubsSnapshot(options.nightIssues || issues, filters, options));
+  nightFacts.range = `${NIGHT_FROM}\u2013${NIGHT_TO}`;
+  return {
+    subs,
+    share: subsShare(subs),
+    all: allSubsDetail(subs),
+    lead: {
+      period: subsLeadLines(periodFacts, false),
+      night: subsLeadLines(nightFacts, true)
+    }
+  };
 }
 
 function subsShare(subs) {
@@ -2136,6 +2285,7 @@ const jiraSearchApi = {
   assertSubsInput,
   buildSubsJql,
   subsReport,
+  coversNightWindow,
   allSubsDetail,
   assertBrowseInput,
   buildBrowseJql,

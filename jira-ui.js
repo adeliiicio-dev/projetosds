@@ -1697,7 +1697,7 @@ function jsRenderReport() {
     </tr>`).join('');
   jsState.lists = {};
   jsState.listSeq = 0;
-  host.innerHTML = `${note}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
+  host.innerHTML = `${note}${jsSubsLead(report)}<div class="table-wrap"><table class="table table-sm table-dark table-bordered mb-0">
       <thead><tr>
         <th>Sub</th>
         <th>${jrEsc(ticketsHeader)}</th>
@@ -1723,6 +1723,21 @@ function jsRenderReport() {
         <div id="jsTicketsList"></div>
       </div>
     </dialog>`;
+}
+
+function jsLeadLines(lines) {
+  return (lines || []).map(line => `<p class="mb-1">${jrEsc(line)}</p>`).join('');
+}
+
+function jsSubsLead(report) {
+  const lead = report && report.lead;
+  if (!lead || !Array.isArray(lead.period) || !Array.isArray(lead.night)) return '';
+  return `<div class="mt-3 mb-4">
+    ${jsLeadLines(lead.period)}
+    <p class="mb-1">&nbsp;</p>
+    <p class="mb-1"><strong>Night report</strong></p>
+    ${jsLeadLines(lead.night)}
+  </div>`;
 }
 
 function jsShareTable(share) {
@@ -1953,7 +1968,8 @@ async function jsConsult(event) {
       truncated: !!(data && data.truncated),
       subs: Array.isArray(data.subs) ? data.subs : [],
       share: data && data.share ? data.share : null,
-      all: data && data.all ? data.all : null
+      all: data && data.all ? data.all : null,
+      lead: data && data.lead ? data.lead : null
     };
     jsState.error = '';
   } catch (err) {

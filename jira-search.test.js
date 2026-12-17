@@ -2151,6 +2151,79 @@ function testSubsWeekdayHourMatch() {
   assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
 }
 
+function testSubsLead() {
+  const filters = { timeFrom: '13:00', timeTo: '15:00', days: ['2026-11-10'] };
+  const report = jira.subsReport([
+    subsIssue('LC-1', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T13:10:00.000-0300',
+      redone: { value: 'rwiotd' },
+      histories: [
+        { at: '2026-11-10T13:30:00.000-0300', from: 'Request', to: 'Clarification' }
+      ]
+    }),
+    subsIssue('LC-5', {
+      subsidiary: 'Chile',
+      created: '2026-11-10T13:40:00.000-0300'
+    })
+  ], filters, {
+    nightIssues: [
+      subsIssue('LC-2', {
+        subsidiary: 'Chile',
+        created: '2026-11-10T18:30:00.000-0300',
+        redone: { value: 'rmt' },
+        histories: [
+          { at: '2026-11-10T19:10:00.000-0300', from: 'Request', to: 'Clarification' }
+        ]
+      }),
+      subsIssue('LC-3', {
+        subsidiary: 'Peru',
+        created: '2026-11-10T18:00:00.000-0300',
+        redone: [{ value: 'raw' }, { value: 'rmt' }],
+        histories: [
+          { at: '2026-11-10T18:20:00.000-0300', from: 'Request', to: 'Clarification' },
+          { at: '2026-11-10T18:30:00.000-0300', from: 'Clarification', to: 'Request' },
+          { at: '2026-11-10T21:10:00.000-0300', from: 'Request', to: 'Clarification' }
+        ]
+      }),
+      subsIssue('LC-4', {
+        subsidiary: 'Colombia',
+        created: '2026-11-10T10:00:00.000-0300',
+        redone: { value: 'rwiotd' },
+        histories: [
+          { at: '2026-11-10T20:00:00.000-0300', from: 'Request', to: 'Clarification' }
+        ]
+      })
+    ]
+  });
+  assert.deepEqual(report.lead.period, [
+    'The subsidiary with the most tickets in the period 13:00\u201315:00 was SECH with 2 tickets.',
+    'The period with the most tickets is 13h\u201314h with 2 tickets.',
+    'The weekday with the most tickets was Tuesday.',
+    'The subsidiary with the most clarifications was SECH with 1.',
+    'The subsidiary with the most redones was SECH with 1.'
+  ]);
+  assert.deepEqual(report.lead.night, [
+    'The subsidiary with the most tickets in the period 18:00\u201322:00 was SECH, SEPR with 1 ticket.',
+    'The night period with the most tickets is 18h\u201319h with 2 tickets.',
+    'The weekday with the most tickets in the night period was Tuesday.',
+    'The subsidiary with the most clarifications in the night period was SEPR with 2.',
+    'The subsidiary with the most redones in the night period was SEPR with 2.'
+  ]);
+  assert.equal(report.subs.find(sub => sub.code === 'SECH').tickets, 2);
+  assert.equal(report.subs.find(sub => sub.code === 'SEPR').tickets, 0);
+  assert.equal(report.lead.period.join('\n').includes('DURING'), false);
+  assert.equal(report.lead.night.join('\n').includes('DURING'), false);
+  assert.equal(jira.coversNightWindow(filters), false);
+  assert.equal(jira.coversNightWindow({ allDay: true, days: ['2026-11-10'] }), true);
+  assert.equal(jira.coversNightWindow({ timeFrom: '17:00', timeTo: '22:00', days: ['2026-11-10'] }), true);
+  const ui = fs.readFileSync(path.join(__dirname, 'jira-ui.js'), 'utf8');
+  const draw = ui.slice(ui.indexOf('function jsRenderReport'), ui.indexOf('function jsShareTable'));
+  assert.match(draw, /jsSubsLead\(report\)/);
+  assert.match(ui, /<strong>Night report<\/strong>/);
+  assert.equal(jira.REDONE_FIELD_ID, 'customfield_20916');
+}
+
 async function testSubsSearch() {
   const saved = { JIRA_URL: process.env.JIRA_URL, BEARER_TOKEN: process.env.BEARER_TOKEN };
   const token = 'local-test-token';
@@ -2230,7 +2303,7 @@ async function testSubsSearch() {
     assert.equal(oneData.issues, undefined);
     assert.equal(oneData.project, 'LAO CoE (LC)');
     const posts = calls.filter(call => call.method === 'POST');
-    assert.equal(posts.length, 1);
+    assert.equal(posts.length, 2);
     const oneJql = JSON.parse(posts[0].body).jql;
     assert.equal(oneJql.includes('2026/11/11'), false);
     assert.equal(oneJql.includes('DURING'), false);
@@ -2259,6 +2332,25 @@ async function testSubsSearch() {
     assert.equal(chile.detail.redone.labels.find(item => item.label === 'rwiotd').count, 0);
     assert.equal(chile.detail.redone.labels.find(item => item.label === 'rwiotd').percent, '0%');
     assert.equal(oneData.subs.find(sub => sub.code === 'SEPR').created.count, 0);
+    assert.deepEqual(oneData.lead.period, [
+      'The subsidiary with the most tickets in the period 18:00\u201319:00 was SECH with 1 ticket.',
+      'The period with the most tickets is 18h\u201319h with 1 ticket.',
+      'The weekday with the most tickets was Tuesday.',
+      'The subsidiary with the most clarifications was none with 0.',
+      'The subsidiary with the most redones was none with 0.'
+    ]);
+    assert.deepEqual(oneData.lead.night, [
+      'The subsidiary with the most tickets in the period 18:00\u201322:00 was SECH with 1 ticket.',
+      'The night period with the most tickets is 18h\u201319h with 1 ticket.',
+      'The weekday with the most tickets in the night period was Tuesday.',
+      'The subsidiary with the most clarifications in the night period was none with 0.',
+      'The subsidiary with the most redones in the night period was none with 0.'
+    ]);
+    assert.equal(oneData.lead.period.join('\n').includes('DURING'), false);
+    assert.equal(oneData.lead.night.join('\n').includes('DURING'), false);
+    const nightJql = JSON.parse(posts[1].body).jql;
+    assert.equal(nightJql.includes('DURING'), false);
+    assert.ok(nightJql.includes('created >= "2026/11/10 18:00" AND created < "2026/11/10 22:00"'));
 
     calls.length = 0;
     const both = await requestOnce(port, 'POST', '/api/jira/subs', JSON.stringify({
@@ -2266,7 +2358,7 @@ async function testSubsSearch() {
     }));
     assert.equal(both.status, 200);
     const bothPosts = calls.filter(call => call.method === 'POST');
-    assert.equal(bothPosts.length, 2);
+    assert.equal(bothPosts.length, 4);
     assert.equal(JSON.parse(bothPosts[0].body).jql.includes('2026/11/11'), false);
     assert.equal(JSON.parse(bothPosts[1].body).jql.includes('2026/11/10'), false);
     assert.ok(bothPosts[1].at - bothPosts[0].at >= server.DAY_PAUSE_MS - 50);
@@ -3033,6 +3125,7 @@ async function main() {
   testSubsCreationHourBand();
   testSubsDetailSkipsOtherDay();
   testSubsWeekdayHourMatch();
+  testSubsLead();
   await testSubsSearch();
   testBrowseRows();
   testBrowseRedone();

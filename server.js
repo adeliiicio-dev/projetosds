@@ -698,17 +698,45 @@ async function runSubs(input, fetchImpl = global.fetch) {
       seen.set(key || `sem-chave-${seen.size}`, issue);
     }
   }
+  let nightIssues = null;
+  if (!jira.coversNightWindow(filters)) {
+    const nightSeen = new Map();
+    const nightFilters = { timeFrom: '18:00', timeTo: '22:00', days: filters.days, allDay: false };
+    for (let index = 0; index < filters.days.length; index += 1) {
+      await new Promise(resolve => setTimeout(resolve, DAY_PAUSE_MS));
+      const day = filters.days[index];
+      const jql = jira.buildSubsJql({ ...nightFilters, days: [day] });
+      jqls.push(jql);
+      const collected = await jira.collectIssues(body => jiraPost(config, body, fetchImpl), jql, fields);
+      if (collected.truncated) truncated = true;
+      for (const issue of collected.issues) {
+        const key = issue && issue.key ? String(issue.key) : '';
+        if (key && seen.has(key)) {
+          nightSeen.set(key, seen.get(key));
+          continue;
+        }
+        if (key && nightSeen.has(key)) continue;
+        if (key) issue.changelog = { histories: await loadChangelog(config, issue.key, fetchImpl) };
+        nightSeen.set(key || `night-${nightSeen.size}`, issue);
+      }
+    }
+    nightIssues = [...nightSeen.values()];
+  }
   const report = jira.subsReport([...seen.values()], filters, {
     subsidiaryField,
     asOf: new Date().toISOString(),
-    browse: key => browseUrl(config.baseUrl, key)
+    browse: key => browseUrl(config.baseUrl, key),
+    nightIssues
   });
   return {
     jql: jqls.join('\n'),
     truncated,
     queried: filters.days,
     project: 'LAO CoE (LC)',
-    subs: report.subs
+    subs: report.subs,
+    share: report.share,
+    all: report.all,
+    lead: report.lead
   };
 }
 
