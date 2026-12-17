@@ -2506,6 +2506,11 @@ function testAllSubsDetail() {
   assert.equal(all.redone.labels.find(item => item.label === 'rwiotd').percent, '50%');
   assert.equal(all.redone.labels.find(item => item.label === 'rmt').percent, '50%');
   assert.equal(jira.buildSubsJql(filters).includes('DURING'), false);
+  const ui = fs.readFileSync(path.join(__dirname, 'jira-ui.js'), 'utf8');
+  const draw = ui.slice(ui.indexOf('function jsRenderReport'), ui.indexOf('function jsShareTable'));
+  assert.match(draw, /jsSubPanels\(subs, report\.all \|\| jsAllSubs\(subs\)\)/);
+  assert.match(ui, /name: 'All subs'/);
+  assert.match(ui.slice(ui.indexOf('async function jsConsult'), ui.indexOf('function jsInit')), /all: data && data\.all/);
 }
 
 function testBrowseDates() {

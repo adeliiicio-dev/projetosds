@@ -1713,7 +1713,7 @@ function jsRenderReport() {
       <tbody>${rows}</tbody>
     </table></div>
     ${jsShareTable(report.share)}
-    ${jsSubPanels(subs, report.all)}
+    ${jsSubPanels(subs, report.all || jsAllSubs(subs))}
     <dialog id="jsTickets" class="js-dialog">
       <div class="js-dialog-card">
         <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
@@ -1853,6 +1853,11 @@ function jsRedoneDetail(sub, detail) {
     </table></div><p class="mt-2 mb-0"><strong>Soma total das labels:</strong> ${sum}</p>`;
 }
 
+function jsAllSubs(subs) {
+  if (typeof jiraSearch === 'undefined' || typeof jiraSearch.allSubsDetail !== 'function') return null;
+  return jiraSearch.allSubsDetail(subs);
+}
+
 function jsSubPanels(subs, all) {
   const blocks = [];
   if (all) blocks.push({ name: 'All subs', code: '', detail: all });
@@ -1946,7 +1951,9 @@ async function jsConsult(event) {
     if (!response.ok) throw new Error(data && data.error || 'Não foi possível consultar o Jira.');
     jsState.report = {
       truncated: !!(data && data.truncated),
-      subs: Array.isArray(data.subs) ? data.subs : []
+      subs: Array.isArray(data.subs) ? data.subs : [],
+      share: data && data.share ? data.share : null,
+      all: data && data.all ? data.all : null
     };
     jsState.error = '';
   } catch (err) {
